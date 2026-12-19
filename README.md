@@ -1,37 +1,50 @@
-# GS7 改版固件
+<div align="center">
+  <img src="docs/logo.svg" alt="GS7 Firmware" width="104" height="104">
+  <h1>GS7 Firmware</h1>
+  <p><strong>为华硕 GS7 标准版打造的社区固件 · 在 ASUSWRT 中集成软件中心</strong></p>
+  <p>
+    <a href="https://github.com/ZhiIsland/gs7-firmware/actions/workflows/ci.yml"><img alt="GitHub Actions" src="https://github.com/ZhiIsland/gs7-firmware/actions/workflows/ci.yml/badge.svg"></a>
+    <img alt="ASUSWRT 58624" src="https://img.shields.io/badge/ASUSWRT-58624-3864af?style=flat">
+    <img alt="ARM64" src="https://img.shields.io/badge/MTK-ARM64-7953bc?style=flat">
+    <img alt="开发预览" src="https://img.shields.io/badge/status-preview-e42a50?style=flat">
+  </p>
+  <p><a href="https://github.com/ZhiIsland/gs7-center">软件中心</a> &nbsp; · &nbsp; <a href="https://zhiisland.github.io/gs7-center/">插件市场</a> &nbsp; · &nbsp; <a href="docs/build.md">编译指南</a> &nbsp; · &nbsp; <a href="https://github.com/ZhiIsland/gs7-firmware/issues">问题反馈</a></p>
+</div>
 
-为华硕 ROG 魔盒 GS7 标准版打造的社区固件项目。在原有 ASUSWRT 管理后台加入[软件中心](https://github.com/ZhiIsland/gs7-center)，让你在管理 Wi-Fi 和网络的同一个界面查看路由器负载、检查内存和安装工具。
+![软件中心首页和资源监控窗口，使用模拟设备数据](docs/showcase.png)
 
-[查看界面](https://github.com/ZhiIsland/gs7-center#readme) · [浏览插件市场](https://zhiisland.github.io/gs7-center/) · [从源码构建](docs/build.md) · [反馈问题](https://github.com/ZhiIsland/gs7-firmware/issues)
+## 项目特色
 
-> **目前仅提供开发源码，尚无可供用户刷写的版本。** 已能生成离线测试镜像，尚未验证设备能否接受镜像、正常启动和恢复。日常使用请保留原厂固件。
+- **熟悉的管理界面**　在原有菜单中加入软件中心，保留 ASUSWRT 的登录方式和管理端口。
+- **内置实用工具**　查看 CPU 和内存趋势、检查 JFFS 空间与硬件加速状态，直接打开路由表和网络日志。
+- **按需扩展**　从[插件市场](https://zhiisland.github.io/gs7-center/)获取内存诊断与个人监控面板。软件中心无需外置存储，启动时不等待市场连接。
 
-## 适用机型
+## 支持机型与下载
 
-| 机型 | 适配情况 |
-|---|---|
-| 华硕 GS7 标准版 | 基于华硕 3.0.0.6.102_58624 发布的 GPL 源码开发 |
-| GS7 Air、Pro、Pro Max 及其他路由器 | 不适用，请勿混用固件 |
+| 机型 | 基础固件 | 当前状态 |
+|---|---|---|
+| 华硕 ROG 魔盒 GS7 标准版 | 3.0.0.6.102_58624 | 开发预览，仅提供源码 |
+| GS7 Air、Pro、Pro Max | — | 不支持 |
 
-## 改版增加了什么？
+> **暂无可刷写的固件下载。** 上图为软件中心的模拟界面。现有镜像只做了离线检查，尚未完成实机启动与恢复验证。请勿将自行编译的文件当作官方恢复镜像。
 
-- **软件中心**　从原有管理菜单直接进入，沿用路由器账号和管理端口。
-- **系统工具**　查看 CPU 和内存趋势、JFFS 可用空间、硬件加速模块状态，也能计算 IPv4 子网。
-- **在线与离线安装**　可从市场获取内存诊断插件，也可以导入下载好的文件。基本功能无需 U 盘，市场离线时仍可使用已安装的工具。
+[华硕官方固件](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/) · [恢复文件核对](docs/recovery.md) · [查看验证范围](docs/validation.md)
+
+## 获取源码
+
+```sh
+git clone --recurse-submodules https://github.com/ZhiIsland/gs7-firmware.git
+cd gs7-firmware
+```
+
+克隆时会一并获取配套的软件中心版本。构建环境、华硕 GPL 源码和工具链的准备方法见[编译指南](docs/build.md)。
 
 ## 常见问题
 
-**可以直接装在现有华硕后台吗？**
-软件中心随固件集成。仅下载插件或复制网页文件无法为原厂后台添加这个菜单。
+**原厂固件能单独安装软件中心吗？** 软件中心需要随固件集成。市场里的插件只能在已集成软件中心的环境中安装。
 
-**能安装 Koolshare 插件吗？**
-目前没有通用的 Koolshare 兼容环境。可用项目以[插件市场](https://zhiisland.github.io/gs7-center/)为准。
+**能直接使用 Koolshare 插件吗？** 暂不支持。详见[插件兼容性说明](https://github.com/ZhiIsland/gs7-center/blob/main/COMPATIBILITY.md)。
 
-**在哪里获取原厂固件？**
-请使用[华硕 GS7 支持页面](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/)。本地编译的文件可能与原厂文件同名，恢复前应[核对来源和摘要](docs/recovery.md)。
+## 参与项目
 
-## 参与开发
-
-[构建指南](docs/build.md) · [离线验证结果](docs/validation.md) · [软件中心源码](https://github.com/ZhiIsland/gs7-center) · [贡献指南](CONTRIBUTING.md)
-
-本项目由社区独立维护。上游代码和驱动适用各自的许可条款。
+欢迎[反馈问题](https://github.com/ZhiIsland/gs7-firmware/issues)或阅读[贡献指南](CONTRIBUTING.md)。本项目由社区独立维护，上游代码和驱动适用各自的许可条款。
