@@ -23,7 +23,21 @@ jobs:
           test "$(df -Pk /var/lib | awk 'END{print $4}')" -ge 11534336
           test "$(docker info --format '{{.NCPU}}')" -ge 4
           sed 's/--cpus=8 /--cpus=4 /' baseline/prepare.sh > baseline/runner.sh
-          sed 's/--cpus=6 /--cpus=4 /' build.sh > runner.sh
+          # Both builder and capability-limited audit need the runner's staging group.
+          sed -e 's/--cpus=6 /--cpus=4 /' \
+              -e '/^opts=(/i chmod 0770 "$stage"' \
+              -e 's/^opts=(/opts=(--group-add "$(id -g)" /' build.sh > runner.sh
+          bash -n runner.sh
+          grep -q '^chmod 0770 ' runner.sh
+          grep -q '^opts=(--group-add ' runner.sh
+          probe=$(mktemp -d)
+          trap 'rm -rf "$probe"' EXIT
+          chmod 0770 "$probe"
+          for uid in 1000 0; do
+            docker run --rm --network none --cap-drop=ALL --user "$uid:$uid" --group-add "$(id -g)" \
+              -v "$probe:/build" alpine:3.22 sh -ec 'echo ok > "/build/$(id -u)"'
+          done
+          test "$(cat "$probe/1000" "$probe/0" | grep -cx ok)" = 2
           grep -q -- '--cpus=4 ' baseline/runner.sh
           grep -q -- '--cpus=4 ' runner.sh
           git rev-parse HEAD
@@ -47,7 +61,18 @@ jobs:
       - name: Integrate pinned center and check image locally
         run: |
           set -eu
-          bash runner.sh >"$RUNNER_TEMP/integration.log" 2>&1
+          log="$RUNNER_TEMP/integration.log"
+          if ! bash -x runner.sh >"$log" 2>&1; then
+            echo "::error::Integration failed after ${SECONDS}s"
+            echo "Container steps attempted: $(grep -c '^+ docker run ' "$log" || true)"
+            df -h /var/lib
+            for file in "$log" out/gs7-58624-validation/native.log; do
+              if test -f "$file"; then
+                grep -Eo 'Permission denied|Operation not permitted|No space left on device|Read-only file system|No such file or directory|AssertionError|Error [0-9]+|FAILED|Killed' "$file" | sort | uniq -c || true
+              fi
+            done
+            exit 1
+          fi
           cd out/gs7-58624-validation
           sha256sum -c SHA256SUMS
           echo "Integration and verification: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
