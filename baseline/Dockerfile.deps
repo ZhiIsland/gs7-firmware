@@ -1,0 +1,4 @@
+FROM gs7-58624:compat
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libltdl-dev libgmp-dev libmpfr-dev libmpc-dev libcap-dev libnl-3-dev libnl-genl-3-dev libreadline-dev libexpat1-dev libxml2-dev libpam0g-dev libusb-1.0-0-dev libpci-dev libpcre3-dev bsdmainutils net-tools intltool libevent-dev python3-setuptools python3-pyelftools python3-pycryptodome python3-dev swig cmake ninja-build flex bison patchutils libtirpc-dev gperf groff-base libarchive-tools gettext autopoint gengetopt g++-multilib && rm -rf /var/lib/apt/lists/*
+USER builder

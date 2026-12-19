@@ -1,0 +1,8 @@
+FROM ubuntu:20.04 AS ssl
+RUN apt-get update && apt-get install -y --no-install-recommends libssl1.1
+FROM gs7-58624:sdk
+USER root
+COPY --from=ssl /usr/lib/x86_64-linux-gnu/libssl.so.1.1 /usr/lib/x86_64-linux-gnu/
+COPY --from=ssl /usr/lib/x86_64-linux-gnu/libcrypto.so.1.1 /usr/lib/x86_64-linux-gnu/
+RUN apt-get update && apt-get install -y --no-install-recommends libc6-i386 lib32stdc++6 lib32z1 lib32gcc-s1 libncurses5 libtinfo5 liblzo2-dev lzop bsdextrautils uuid-dev libtool-bin libglib2.0-dev help2man libfl-dev liblzma-dev && rm -rf /var/lib/apt/lists/*
+USER builder

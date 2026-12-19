@@ -1,0 +1,5 @@
+FROM gs7-58624:build
+USER root
+RUN ln -s /work/src/sdk/toolchain-aarch64_cortex-a53_gcc-8.4.0_musl /opt/openwrt-gcc840_musl.aarch64
+ENV PATH=/opt/openwrt-gcc840_musl.aarch64/bin:$PATH
+USER builder

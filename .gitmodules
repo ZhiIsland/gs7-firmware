@@ -1,0 +1,3 @@
+[submodule "center"]
+	path = center
+	url = https://github.com/ZhiIsland/gs7-center.git

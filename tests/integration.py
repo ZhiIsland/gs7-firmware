@@ -1,0 +1,24 @@
+"""Check the pinned UI integration on a synthetic tree without redistributing vendor files."""
+import pathlib, subprocess, tempfile
+
+root = pathlib.Path(__file__).resolve().parents[1]
+center = root / 'center'
+pin = subprocess.check_output(['git', 'rev-parse', 'HEAD:center'], cwd=root).strip()
+assert pin == subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=center).strip()
+with tempfile.TemporaryDirectory() as temp:
+    www = pathlib.Path(temp)
+    (www/'images').mkdir()
+    menu = www/'require/modules/menuTree.js'
+    menu.parent.mkdir(parents=True)
+    menu.write_text('var menus=[{\nmenuName: "admin",\nindex: "menu_Setting"\n}];')
+    (www/'Main_RouteStatus_Content.asp').write_text(
+        '<form action="apply.cgi"><td><div class="formfonttitle">test</div></td></form>')
+    subprocess.run(['python3', center/'src/integrate.py', www], check=True)
+    html = (www/'GS7_Center.asp').read_text()
+    assert menu.read_text().index('menu_GS7Center') < menu.read_text().index('menu_Setting')
+    assert 'gs7_center.cgi' in html and 'apply.cgi' not in html
+    assert '/*SCRIPT*/' not in html and '/*CHART*/' not in html
+    assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
+    js = html.split('<script>')[-1].split('</script>')[0]
+    subprocess.run(['node','--check'], input=js.encode(),check=True)
+print('PASS pinned center and synthetic firmware page')
