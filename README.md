@@ -1,32 +1,37 @@
 # GS7 改版固件
 
-[构建检查](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/ci.yml) · [软件中心源码](https://github.com/ZhiIsland/gs7-center) · [项目路线图](https://github.com/ZhiIsland/gs7-center/blob/main/handbook/planning/roadmap.md)
+为华硕 ROG 魔盒 GS7 标准版打造的社区固件项目。在原有 ASUSWRT 管理后台加入[软件中心](https://github.com/ZhiIsland/gs7-center)，让你在管理 Wi-Fi 和网络的同一个界面查看路由器负载、检查内存和安装工具。
 
-面向华硕 GS7 标准版 3.0.0.6.102_58624，MTK AArch64。不适用于 Air、Pro 或 Pro Max。当前为离线开发版本，未验证升级接受性、签名、启动、网络或恢复能力。**没有发布刷机包。**
+[查看界面](https://github.com/ZhiIsland/gs7-center#readme) · [浏览插件市场](https://zhiisland.github.io/gs7-center/) · [从源码构建](docs/build.md) · [反馈问题](https://github.com/ZhiIsland/gs7-firmware/issues)
 
-## 源码如何组成
+> **目前仅提供开发源码，尚无可供用户刷写的版本。** 已能生成离线测试镜像，尚未验证设备能否接受镜像、正常启动和恢复。日常使用请保留原厂固件。
 
-| 入口 | 作用 |
+## 适用机型
+
+| 机型 | 适配情况 |
 |---|---|
-| [baseline](baseline/README.md) | 下载并核对华硕 GPL 和工具链，建立独立编译卷，编译原厂基线 |
-| [build.sh](build.sh) | 只读挂载已编译基线，重编 httpd，加入中心，重打包并检查差异 |
-| [center](center) | Git 子模块固定中心版本。src/httpd.py、src/native.sh 和 src/integrate.py 实现接口注册、交叉编译和菜单集成 |
-| [验证记录](docs/validation.md) | 离线结果、缺口、验收与恢复前提 |
+| 华硕 GS7 标准版 | 基于华硕 3.0.0.6.102_58624 发布的 GPL 源码开发 |
+| GS7 Air、Pro、Pro Max 及其他路由器 | 不适用，请勿混用固件 |
 
-本仓维护改版构建源码。上游 GPL 源码由脚本从华硕下载，部分驱动为厂商预编译文件。仓库不上传厂商原包、工具链、固件和用户配置。使用和再分发各组件前应核对相应许可。
+## 改版增加了什么？
 
-## 本地构建
+- **软件中心**　从原有管理菜单直接进入，沿用路由器账号和管理端口。
+- **系统工具**　查看 CPU 和内存趋势、JFFS 可用空间、硬件加速模块状态，也能计算 IPv4 子网。
+- **在线与离线安装**　可从市场获取内存诊断插件，也可以导入下载好的文件。基本功能无需 U 盘，市场离线时仍可使用已安装的工具。
 
-```sh
-git clone --recurse-submodules https://github.com/ZhiIsland/gs7-firmware.git
-cd gs7-firmware
-python3 tests/integration.py
-```
+## 常见问题
 
-集成测试需要 Python 3 和 Node.js。新环境按 [基线说明](baseline/README.md) 执行 `bash baseline/prepare.sh`，需要独立 Docker 环境。已有同名卷会停止准备过程。核对输出的原厂镜像摘要后，将其设为环境变量 `GS7_BASE_SHA256`，再运行 `bash build.sh`。默认摘要只对应已经验证的那次本地基线。时间戳、工具链及软件源变化可能导致不同输出。
+**可以直接装在现有华硕后台吗？**
+软件中心随固件集成。仅下载插件或复制网页文件无法为原厂后台添加这个菜单。
 
-成功后 `out/` 中有仅供分析的镜像、SHA256SUMS 和 build-record.txt。保留记录时一并保存 `git rev-parse HEAD` 与 `git submodule status`。子模块升级通过审核后更新 Git 指针，构建时不追随远端最新分支。
+**能安装 Koolshare 插件吗？**
+目前没有通用的 Koolshare 兼容环境。可用项目以[插件市场](https://zhiisland.github.io/gs7-center/)为准。
 
-## 持续集成
+**在哪里获取原厂固件？**
+请使用[华硕 GS7 支持页面](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/)。本地编译的文件可能与原厂文件同名，恢复前应[核对来源和摘要](docs/recovery.md)。
 
-GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。任务只读、无设备访问，不下载厂商固件，不发布产物。完整交叉编译和镜像验证由具备专用构建卷的本地环境执行。
+## 参与开发
+
+[构建指南](docs/build.md) · [离线验证结果](docs/validation.md) · [软件中心源码](https://github.com/ZhiIsland/gs7-center) · [贡献指南](CONTRIBUTING.md)
+
+本项目由社区独立维护。上游代码和驱动适用各自的许可条款。
