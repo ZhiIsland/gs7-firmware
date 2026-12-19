@@ -29,3 +29,6 @@
 !/NOTICE.md
 
 !/LICENSE
+!/tools/
+!/tools/check_recovery.py
+!/tools/test_check_recovery.py
