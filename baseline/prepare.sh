@@ -2,7 +2,8 @@
 # Prepare a fresh GS7 58624 GPL tree without editing the vendor sources.
 set -euo pipefail
 cd "$(dirname "$0")"
-volume=gs7-58624-validation
+volume=${GS7_VOLUME:-gs7-58624-validation}
+[[ $volume =~ ^gs7-[a-z0-9-]+$ ]] || { echo "Invalid GS7_VOLUME" >&2; exit 1; }
 base=/work/src/asuswrt/release/src-mtk-7988_7990
 checker="$(cd ../center/src && pwd)/verify-image.py"
 test -s "$checker" || { echo "Missing center/src/verify-image.py" >&2; exit 1; }
@@ -27,13 +28,17 @@ fetch_archive "$gpl" https://dlcdnets.asus.com/pub/ASUS/wireless/GS7 \
     54f60f7a5abb6ae1195c1381acbbf2ec3f6a8cb225a20a50470fa918dec43d48
 fetch_archive "$sdk" https://downloads.openwrt.org/releases/21.02.7/targets/mediatek/mt7622 \
     723b08a90778779cbc20da03a36fa0e213b22dd63ce601803f0eae44f303681d
-docker build --platform linux/amd64 -t gs7-58624:build - <Dockerfile
-for tag in sdk compat deps; do
-    docker build --platform linux/amd64 -t "gs7-58624:$tag" - <"Dockerfile.$tag"
-done
-docker build -t gs7-58624:audit - <Dockerfile.audit
-
+if [[ ${GS7_REUSE_IMAGES:-0} == 1 ]]; then
+    docker image inspect --format '{{.Id}}' gs7-58624:deps gs7-58624:audit
+else
+    docker build --platform linux/amd64 -t gs7-58624:build - <Dockerfile
+    for tag in sdk compat deps; do
+        docker build --platform linux/amd64 -t "gs7-58624:$tag" - <"Dockerfile.$tag"
+    done
+    docker build -t gs7-58624:audit - <Dockerfile.audit
+fi
 docker volume create "$volume"
+echo "Fresh build volume: $volume"
 docker run --rm --network none -v "$volume:/work" gs7-58624:audit \
     sh -ec 'mkdir /work/src && chown 1000:1000 /work/src'
 extract=(--rm --network none -i -u 1000:1000 --cap-drop=ALL -v "$volume:/work" -w /work/src gs7-58624:audit)
