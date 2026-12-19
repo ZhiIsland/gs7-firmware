@@ -22,3 +22,10 @@
 !/tests/test_compare_builds.py
 !/docs/logo.svg
 !/docs/showcase.png
+
+!/SECURITY.md
+!/CODE_OF_CONDUCT.md
+!/DISCLAIMER.md
+!/NOTICE.md
+
+!/LICENSE
