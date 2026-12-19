@@ -1,0 +1,54 @@
+name: GS7 baseline benchmark
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: gs7-baseline
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Check runner and prepare temporary CPU limits
+        run: |
+          set -eu
+          test "$(uname -m)" = x86_64
+          df -h /var/lib
+          test "$(df -Pk /var/lib | awk 'END{print $4}')" -ge 11534336
+          test "$(docker info --format '{{.NCPU}}')" -ge 4
+          sed 's/--cpus=8 /--cpus=4 /' baseline/prepare.sh > baseline/runner.sh
+          sed 's/--cpus=6 /--cpus=4 /' build.sh > runner.sh
+          grep -q -- '--cpus=4 ' baseline/runner.sh
+          grep -q -- '--cpus=4 ' runner.sh
+          git rev-parse HEAD
+          git -C center rev-parse HEAD
+      - name: Download verified inputs and compile stock baseline
+        run: |
+          set -eu
+          log="$RUNNER_TEMP/baseline.log"
+          if ! bash baseline/runner.sh >"$log" 2>&1; then
+            echo "::error::Baseline failed after ${SECONDS}s"
+            df -h /var/lib
+            grep -Eo 'ERROR: failed to solve|No space left on device|curl: \([0-9]+\)|Error [0-9]+|FAILED|Killed' "$log" | tail -8 || true
+            exit 1
+          fi
+          grep -E '^GS7_BASE_SHA256=[a-f0-9]{64}$' "$log" > "$RUNNER_TEMP/base.sha"
+          test "$(wc -l < "$RUNNER_TEMP/base.sha")" = 1
+          cat "$RUNNER_TEMP/base.sha" >> "$GITHUB_ENV"
+          echo "Baseline including downloads and tools: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/base.sha" >> "$GITHUB_STEP_SUMMARY"
+          rm -f baseline/downloads/*.zip baseline/downloads/*.tar.xz
+      - name: Integrate pinned center and check image locally
+        run: |
+          set -eu
+          bash runner.sh >"$RUNNER_TEMP/integration.log" 2>&1
+          cd out/gs7-58624-validation
+          sha256sum -c SHA256SUMS
+          echo "Integration and verification: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
