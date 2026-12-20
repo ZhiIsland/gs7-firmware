@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-smart-service' in (root/'build.sh').read_text()
     assert 'filterOpenGS' in html and 'filterRulesGS' in html and '/*FILTER*/' not in html
+    assert html.count('class="marketGridGS"') == 2 and 'marketIconGS' in html
     assert 'compatibility.json' in html and 'beforeDownload' in html and 'expireOffers' in html
     assert 'ddnsUpgradeGS' in html and 'ddnsRollbackGS' in html and 'ddns:begin-upgrade' in html
     assert 'smartTrialGS' in html and 'sdns:poll ' in html and '/*SMART*/' not in html
