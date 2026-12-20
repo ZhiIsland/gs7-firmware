@@ -75,3 +75,11 @@ Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 
 - 打包导出的页面在 Chrome 中通过模拟响应测试，包括超时、关闭窗口、迟到的结果和旧接口兼容。另用隔离传输将页面请求转交 SDK 编译的 ARM64 接口，1.0 和 1.1 两次渲染的四个内存数值均与接口返回一致，随后卸载成功。
 - 用原厂构建目录中的 BusyBox 和运行库执行两版诊断，验证从 root 降权后的读取。单独在不具备切换身份能力的 root 容器中确认诊断失败，没有继续以 root 运行脚本。
 - 测试用独立入口调用处理函数，模拟传输不经过实际 httpd。原厂认证、信号回收、路由器负载和真实 JFFS 仍待 M03 与 M05 验收。
+
+## P5-03 市场压缩包与 P7-06 离线准备
+
+[固件 c456f88](https://github.com/ZhiIsland/gs7-firmware/commit/c456f88) 固定[中心 b84ff7c](https://github.com/ZhiIsland/gs7-center/commit/b84ff7c)。复用 P1-02 基线 `4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293`，本地增量打包约 49 秒，样本 SHA-256 为 `f40d673b55989936926ea1f095e010372b5210292449f68850d82bd710efbd22`。相比中心 8796a74，内核和设备树一致，根文件系统新增 `usr/sbin/gs7-ddns-install`，修改 `usr/sbin/httpd` 和 `www/GS7_Center.asp`，五处仅时间戳变化。无删除，原有文件权限和属主不变。
+
+- [中心双架构检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50574223159)和[静态站部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50574222011)通过。Chrome 实际下载两个设备包和三个面板包并比对内容，校验文件时没有网络请求。
+- 用镜像导出的管理页导入从线上下载的内存诊断压缩包，经隔离传输连接 SDK 编译的 ARM64 接口，完成安装、运行、升级、再次运行和卸载。模拟后台另测损坏包、回退、面板导入导出和窄屏。使用原厂 BusyBox 和运行库验证两版诊断。
+- DDNS-Go 只包含自研离线安装工具和安装前检查，未捆绑上游客户端。已在隔离环境测试文件准备、暂存和故障处理。未验证真实路由器上的引导、登录、JFFS、安装、服务运行或 DNS 更新。
