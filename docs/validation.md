@@ -60,3 +60,9 @@
 [固件 b9e2826](https://github.com/ZhiIsland/gs7-firmware/commit/b9e2826) 固定[中心 cd7279e](https://github.com/ZhiIsland/gs7-center/commit/cd7279e)。复用 P1-02 的 58624 基线，打包耗时 54.645 秒，样本 SHA-256 为 `416c82d2982ec5e14e7d7541b1ccbacbc24d21e0e3850a8b86366bef560cafe0`。对照上一节的集成样本，仅根文件系统中的 `www/GS7_Center.asp` 内容不同，另有 6 条路径仅时间戳变化。没有增删路径或改变权限与属主。
 
 打包页面通过模拟后台回归，覆盖升级和回退成功但应答丢失的情况。进程退出测试覆盖两个方向各 7 处中断。尚未验证真实断电、JFFS 持久性或路由器启动。
+
+## P3-02 诊断子进程限制
+
+[固件 c12b934](https://github.com/ZhiIsland/gs7-firmware/commit/c12b934) 固定[中心 610db58](https://github.com/ZhiIsland/gs7-center/commit/610db58)，复用 P1-02 的 58624 基线。打包耗时 50.473 秒，样本 SHA-256 为 `e0261834900190a8833c40d59f02d5d5e5c9c787553e0439779d3982f6fb9377`。与上一节样本比较，只有根文件系统中的 `usr/sbin/httpd` 内容变化，另有 6 条路径只改变了时间戳，未增删文件或改变权限与属主。构建检查确认直接动态依赖名称与基线一致。
+
+Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 ARM64 接口回归通过，[中心检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50565410321)通过。异步任务、外置卷探测和 DDNS 回调恢复只做了独立测试，均未随此次打包接入设备。原厂管理请求仍同步等待诊断。实机负载、登录会话和故障恢复待测。组合分发边界见[许可核对](distribution-review.md)。
