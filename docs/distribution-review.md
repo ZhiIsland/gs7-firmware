@@ -2,6 +2,48 @@
 
 **尚未确认整机镜像的再分发权限。** 本页按构建批次记录 GS7 58624 的集成关系与分发范围，供核对[本仓许可](../LICENSE)、[第三方声明](../NOTICE.md)和[中心许可](https://github.com/ZhiIsland/gs7-center/blob/70786f5f4c16000b5bf5fb836cf3304894a03610/LICENSE)时使用。
 
+## d0ae168 批次的分发结论
+
+[固件 d0ae168](https://github.com/ZhiIsland/gs7-firmware/tree/d0ae16833fa212ebdd5eba79cb4aefecf56a64a9) 固定[中心 e4ed165](https://github.com/ZhiIsland/gs7-center/tree/e4ed165c431dd317c4a0cdfac8aa8572272e1aa2)。本次只读核对构建脚本、仓内文件和已取得的上游归档。**整机 TRX、改版 httpd、原厂恢复包和预编译组件继续暂缓发布。** 下列记录用于安排授权复核，不构成法律意见。既有离线测试、文件摘要和公开下载地址都不能代替授权。
+
+| 交付方式 | 本批次的处理 |
+|---|---|
+| 软件中心源码和构建说明 | 独立原创部分沿用[非商业源码共享许可](../LICENSE)。GPL 组件保留其原许可及接收者的权利，包括按 GPL 条件商业分发的权利。组合授权未解决前，保持厂商材料由构建者自行取得。 |
+| 诊断插件 | 市场提供内存诊断、系统运行时间各两版。单包转发另附对应许可、声明和源码信息。嵌入管理程序或页面时须按对应组合单独核查。 |
+| SmartDNS、DDNS-Go、AdGuard Home | 继续由用户向上游取得原包。固件构建清单包含前两者的自研安装器，未列入这三个上游程序。AdGuard Home 仅用于隔离实验。不要将本地测试包、已装目录或 SDK 重打包结果上传到市场、发布附件或公开构建产物。 |
+| Koolshare 插件 | 仅保留兼容性调查。当前两个候选均不收录原包、脚本、页面、图标或二进制。 |
+
+### SmartDNS 与其他上游原包
+
+[构建脚本](../build.sh) 将 `gs7-smart-install` 放入 `/usr/sbin`。[中心页](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/smart.js) 提供官方下载和 GPLv3 链接，用户选择原始压缩包后，经管理后台传给[安装器](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/tools/smart_install.c)。本批次只支持安装、检查与卸载。安装器和上游程序分别核对。
+
+| 已取得的归档 | 归档中的许可依据 | 分发前还需取得的材料 |
+|---|---|---|
+| [SmartDNS Release48.5](https://github.com/pymumu/smartdns/releases/tag/Release48.5)，ARM64 Linux all | `smartdns/ReadMe.md` 明示 GPL v3，`smartdns/LICENSE` 含完整 GPLv3。 | 与该发行二进制匹配的源代码、补丁、构建和安装脚本、第三方依赖清单及各自许可。按实际提供方式落实 [GPLv3 第 4 至 6 节](https://www.gnu.org/licenses/gpl-3.0.html)要求，若适用，补齐用户产品的安装信息。 |
+| [AdGuard Home v1.0.2](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.2)，Linux ARM64 | `AdGuardHome/LICENSE.txt` 含完整 GPLv3。 | 如拟分发，另核对对应源码、构建选项、嵌入资源、依赖许可及源码交付方式。第三方过滤规则或订阅另查授权。 |
+| [DDNS-Go v6.18.2](https://github.com/jeessy2/ddns-go/releases/tag/v6.18.2)，Linux ARM64 | `LICENSE` 为 MIT，版权声明为 `Copyright (c) 2020 jeessy`。 | 如提供程序副本，随附完整 MIT 版权、许可及免责声明，核对编入程序的其他依赖和资源。 |
+
+SmartDNS 官方包为 9,216,268 字节，SHA-256 为 `29dcd8154ea8a21d33ae027bdbe4914dfda17114693fb99d7f686761c12e2bee`。逐个核对包内三个目标文件，其长度和 SHA-256 均与[固定清单](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/smart_files.h)一致。安装器仅将 `smartdns`、`libc.so`、`libgcc_s.so.1` 写入内置目录，未复制原包许可、安装脚本或管理页面。**直接分享该目录会遗漏许可文件。** 需分别取得包内 musl 和 GCC 运行库的版本来源、版权与许可文本，核实 [GCC 运行库例外](https://www.gnu.org/licenses/gcc-exception-3.1.html)对具体构建是否适用，并查清静态编入的代码。不能凭同名文件沿用路由器系统库的结论。
+
+两份 GPLv3 文本 SHA-256 均为 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`。这只确认许可证正文一致。若日后在项目下载页直接提供 GPLv3 程序，按第 6(d) 节采用网络交付时，应在二进制旁清楚说明如何免费取得该版完整对应源码，验证实际下载和重建，并维护所需的可用性。另需把 SmartDNS 的来源和授权范围补入拟随包交付的第三方声明。
+
+### 诊断脚本与管理程序
+
+- 逐字节对照 `70786f5` 和 `e4ed165` 的 `docs/plugins/*.tar.gz`，四个压缩包均未变动。内存诊断 1.0、1.1 各含 `manifest.json`、`memcheck.sh`，运行时间两版各含 `manifest.json`、`payload`。四包均未内附许可。市场下载页已单列[许可与声明](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/docs/GS7-LICENSE.txt)和对应源码。仍需留存四份脚本及相关界面资源的作者、提交来源和授权记录。
+- [页面生成脚本](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/integrate.py) 将含诊断内容的 `bundle.js` 嵌入原厂模板。[package.h](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/package.h) 中两份 1.0 回退脚本随 httpd 编译。[外置副本工具](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/volume_diag.h) 通过 `GS_DIAG_PINS_ONLY` 只引入版本和摘要校验部分，运行时读取通过校验的脚本。须分别记录页面、httpd 和独立存储工具的输入。
+- 如 httpd 的组合须整体按 GPL 分发，应先取得相关原创代码及内嵌脚本权利人的兼容授权，或调整集成方式并重新审查。不得把项目的非商业、网络服务公开源码等附加条件套在 GPL 整体上。即使解决了脚本授权，仍须核对原厂目标文件、链接库和下文列出的 milli_httpd 条件。
+
+### 58624 厂商材料
+
+本次复核[华硕源码包](../baseline/README.md)的内层归档。`asuswrt/License` 说明产品含受 GPL 约束的第三方软件并附 GPLv2。`release/src-mtk-7988_7990/router` 链接到 `../src/router`，其中三个 httpd 文件的文件头均允许 GPL 第 2 版或以后版本。该总说明未给出对全部厂商文件的统一再分发授权。
+
+- `router/zlib/zlib.h` 标注 1.2.5，要求保留源码中的声明、标识修改版本、不得歪曲来源。`router/openssl-1.1/LICENSE` 要求同时符合 OpenSSL 和 Original SSLeay 条件。[构建检查](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/src/native.sh) 要求两个安装器直接依赖 `libc.so`、`libgcc_s.so.1`、`libcrypto.so.1.1`、`libz.so.1`。须将实际镜像中的库逐项对应到源码及补丁，核对链接许可、例外与声明义务。
+- 对原厂页面、图标、无线固件、预编译驱动和目标文件，需按实际镜像路径列明来源、版本、权利人及允许复制、修改和再分发的条款。对于许可依据不足的文件，先取得明确授权或排除相应交付物。原厂恢复镜像和救援工具继续指向[厂商获取渠道](recovery.md)，本仓不提供副本。
+
+### P8 兼容候选
+
+依据[中心逐包静态记录](https://github.com/ZhiIsland/gs7-center/blob/e4ed165/COMPATIBILITY.md)，rogsoft 固定快照及对应 MTK 包中的虚拟内存 3.1、USB2JFFS 2.2.1 未找到独立的 LICENSE 或 COPYING。该记录只覆盖所查范围。本轮未重新取得 MTK 原包。需分别取得脚本、页面、图标的许可依据，以及 USB2JFFS 中 `bin/ws` 的作者、源码或供应方、依赖清单与二进制分发条件。缺少这些材料时，两者均不进入 P8-02 兼容样例。现有虚拟内存和按插件复制功能继续独立实现，保留原厂 JFFS。
+
 ## 70786f5 批次的公开范围
 
 [固件 d71a11a](https://github.com/ZhiIsland/gs7-firmware/commit/d71a11a) 固定[中心 70786f5](https://github.com/ZhiIsland/gs7-center/tree/70786f5f4c16000b5bf5fb836cf3304894a03610)。[四版样本摘要及离线检查](validation.md#p3-至-p6-诊断设置双版本恢复与可选自启)可公开。**四版 TRX、拆出的管理程序、原厂文件和构建卷均不在本次公开范围内。** 构建者按[基线说明](../baseline/README.md)自行向厂商取得指定版本的源码包。恢复镜像另从厂商取得，见[恢复说明](recovery.html)。

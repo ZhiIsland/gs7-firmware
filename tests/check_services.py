@@ -79,14 +79,14 @@ def main(image, paths):
 
         def sample(root, tree):
             audit(root, tree)
-            if label.startswith(('152620d ', '70786f5 ', '131e297 ', '056e0aa ')):
+            if label.startswith(('152620d ', '70786f5 ', '131e297 ', '056e0aa ', 'e4ed165 ')):
                 diagnostics(root, not label.startswith('152620d '))
-            if label.startswith(('131e297 ', '056e0aa ')):
+            if label.startswith(('131e297 ', '056e0aa ', 'e4ed165 ')):
                 page = (root / 'www/GS7_Center.asp').read_text()
                 for marker in ('memManageGS', 'memDetailGS', 'function memoryDetails(', '显示设置'):
                     if marker not in page:
                         raise ValueError('missing diagnostic detail action')
-            if label.startswith('056e0aa '):
+            if label.startswith(('056e0aa ', 'e4ed165 ')):
                 web = (root / 'usr/sbin/httpd').read_bytes()
                 helper = (root / 'usr/sbin/gs7-volume').read_bytes()
                 if b'"volumeDiagnostics":true' not in web or 'volumeDiagnostic' not in page:
@@ -94,11 +94,22 @@ def main(image, paths):
                 for op in ('diag-export', 'diag-run', 'diag-check', 'diag-restore', 'diag-remove'):
                     if op not in page or op.encode() not in helper or op.encode() not in web:
                         raise ValueError('missing USB operation ' + op)
-            boundary(base, tree, off, PROGRAMS)
+            helpers = HELPERS
+            if label.startswith('e4ed165 '):
+                helpers += ('usr/sbin/gs7-smart-install',)
+                if b'"smartInstall":true' not in web or b'sdns:' not in web:
+                    raise ValueError('missing local SmartDNS management')
+                for marker in ('smartOpenGS', 'smartInstallGS', 'sdns:chunk ', 'sdns:commit '):
+                    if marker not in page:
+                        raise ValueError('missing SmartDNS UI ' + marker)
+                installer = (root / helpers[-1]).read_bytes()
+                if b'29dcd8154ea8a21d33ae027bdbe4914dfda17114693fb99d7f686761c12e2bee' not in installer:
+                    raise ValueError('wrong upstream SmartDNS archive pin')
+            boundary(base, tree, off, PROGRAMS, helpers)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:
                     raise ValueError('unexpected UU command marker')
-            graph = closure(root, ENTRIES + HELPERS)
+            graph = closure(root, ENTRIES + helpers)
             print(label, len(graph), 'programs/libraries with helpers',
                   'system changes', sorted(p for p in changes(base, tree) if not p.startswith('www/')))
 

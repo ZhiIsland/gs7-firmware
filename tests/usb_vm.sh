@@ -68,7 +68,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   cd squashfs-root
   if test "$SMART" = yes; then
     test -f usr/sbin/gs7-smart-install && test ! -L usr/sbin/gs7-smart-install || exit 1
-    test -x usr/sbin/gs7-smart-install
+    test "$(stat -c %a usr/sbin/gs7-smart-install)" = 500
   fi
   sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install "$@" >&2
   tar cf - lib usr
@@ -137,7 +137,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     -kernel /boot/vmlinuz-lts -initrd initrd \
     -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1 gs7_mode=$GS7_VM_MODE" "$@" | tee result
   if test "$GS7_VM_MODE" = diskless; then grep -q "^PASS diskless center" result; fi
-  if test -x root/usr/sbin/gs7-smart-install; then
+  if test -f root/usr/sbin/gs7-smart-install; then
     grep -q "^PASS E3a SmartDNS installer present" result
   fi
   if test -f /smart.tar.gz; then

@@ -73,3 +73,6 @@
 
 !/tools/batch_report.py
 !/tools/test_batch_report.py
+
+!/tools/benchmark_compare.py
+!/tests/test_benchmark_compare.py

@@ -123,3 +123,13 @@ python3 -B tests/router_benchmark.py network --plain --input network-before.json
 ```
 
 先看有效记录数和时间是否连续。若报告显示系统因内存不足终止过进程，先排查当时运行的插件和负载。虚拟内存的最高用量与最低可用内存可能出现在不同时间。传感器最高温度未必来自处理器。缺少数据时显示「未知」，不要按零计算。对比时使用相同测试时长、设备和负载。
+
+### 同一条件下比较多轮采样
+
+使用每组相同的 3 至 100 轮数据。每轮单独建目录，用 `python3 -B tools/benchmark_compare.py --example` 生成条件示例。按实际记录填写 `conditions.json`，来源选择合成、虚拟机或实机对应的 `synthetic`、`vm`、`device`。将启用的电脑汇总、网络和内存采样分别保存为 `client.json`、`network.jsonl`、`memory.jsonl`。关闭的项目不要留文件。设定编号仅用于匹配设备、位置、接口和拓扑，私有记录另存。
+
+```sh
+python3 -B tools/benchmark_compare.py --plain --before b1 b2 b3 --after a1 a2 a3
+```
+
+中文简报显示两组中位数和差值。工具拒绝不同条件、缺失数据、异常间隔和内容完全重复的采样文件。相同编号不证明接线、负载或设备一致，仍需核实各轮独立性。不要上传原始采样。当前只有合成数据的自动检查，没有实机提速结论。
