@@ -63,3 +63,4 @@
 !/docs/recovery.html
 !/tests/recovery_page.cjs
 !/tests/check_delivery.py
+!/tests/module_sections.py

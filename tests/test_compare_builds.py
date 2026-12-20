@@ -10,6 +10,7 @@ import zlib
 
 import compare_builds as compare
 import check_delivery as delivery
+from module_sections import compare_modules
 
 
 def sample(timestamp=1, fit_size=40):
@@ -77,6 +78,42 @@ class ComparisonTests(unittest.TestCase):
             self.assertNotIn('changed-data', json.dumps(actual))
             self.assertTrue(all(row['count'] == 0 for row in
                                 compare.filesystem_diff(before, before).values()))
+
+
+def module_fixture(code=b'abcd', symbol=b'example', addend=0, prefix=b'/repo/'):
+    names = ['', '.shstrtab', '.text', '.strtab', '.symtab', '.rela.text',
+             '.rodata.str1.8', '.note.GNU-stack', '.note.GNU-stack']
+    table = ('\0'.join(names) + '\0').encode()
+    symbols = bytes(24) + struct.pack('<IBBHQQ', 1, 16, 0, 0, 0, 0)
+    refs = struct.pack('<QQq', 0, (1 << 32) | 283, addend)
+    parts = [b'', table, code, b'\0' + symbol + b'\0', symbols, refs,
+             prefix + b'asuswrt/release/src-mtk-7988_7990/test.c\0', b'', b'']
+    data = bytearray(64 + 64 * len(parts))
+    data[:7] = b'\x7fELF\x02\x01\x01'
+    struct.pack_into('<HH', data, 16, 1, 183)
+    struct.pack_into('<Q', data, 40, 64)
+    struct.pack_into('<HHH', data, 58, 64, len(parts), 1)
+    for i, part in enumerate(parts):
+        struct.pack_into('<IIQQQQIIQQ', data, 64 + i * 64,
+                         table.index(names[i].encode() + b'\0'), [0,3,1,3,2,4,1,1,1][i],
+                         4 if i == 2 else 0, 0, len(data), len(part),
+                         4 if i == 5 else 0, 2 if i == 5 else 0, 1, 0)
+        data.extend(part)
+    return bytes(data)
+
+
+class ModuleTests(unittest.TestCase):
+    def test_only_known_source_prefix(self):
+        self.assertEqual(compare_modules(module_fixture(), module_fixture(prefix=b'/work/src/')),
+                         ['.rodata.str1.8'])
+        with self.assertRaises(ValueError):
+            compare_modules(module_fixture(), module_fixture(prefix=b'/elsewhere/'))
+
+    def test_code_and_reference_changes(self):
+        for changed in (module_fixture(code=b'efgh'), module_fixture(symbol=b'other'),
+                        module_fixture(addend=1), module_fixture()[:100]):
+            with self.assertRaises(ValueError):
+                compare_modules(module_fixture(), changed)
 
 
 class DeliveryTests(unittest.TestCase):

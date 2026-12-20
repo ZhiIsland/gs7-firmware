@@ -4,6 +4,7 @@ import re
 import sys
 import tempfile
 
+from module_sections import compare_modules
 from compare_builds import digest, header, inspect, tool, filesystem_diff
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -71,25 +72,29 @@ def layout(path):
             return tool('unsquashfs', '-cat', root, 'lib/modules/5.4.281/' + name)
 
         deps = dependencies(read('modules.dep'))
+        modules = {}
         for module in ('cfg80211.ko', 'dupvif.ko', 'extra/bled.ko'):
-            tags = re.findall(rb'vermagic=([^\0]+)', read(module))
+            modules[module] = read(module)
+            tags = re.findall(rb'vermagic=([^\0]+)', modules[module])
             if tags != [b'5.4.281 SMP mod_unload aarch64']:
                 raise ValueError('unexpected module version')
-    return deps, (tuple(fields[k] for k in ('load', 'entry', 'os', 'arch', 'type',
+    return deps, modules, (tuple(fields[k] for k in ('load', 'entry', 'os', 'arch', 'type',
                                      'compression', 'name_sha256', 'fit_addresses')), digest(tail))
 
 
 def main(paths):
     files = identify(paths)
     stock = files[TRX.digest]
-    stock_deps, reference = layout(stock)
+    stock_deps, stock_modules, reference = layout(stock)
     official, original = inspect(stock)
     print('58624', 'bytes', official['bytes'], 'remaining', LIMIT - official['bytes'])
     for sha, label in SAMPLES.items():
         path = files[sha]
         record, tree = inspect(path)
         parts = record['components']
-        deps, metadata = layout(path)
+        deps, modules, metadata = layout(path)
+        for module, data in modules.items():
+            print(module, compare_modules(stock_modules[module], data))
         changes = order_changes(stock_deps, deps)
         if record['sha256'] != sha or metadata != reference:
             raise ValueError('image or boot metadata changed')
