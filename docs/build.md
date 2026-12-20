@@ -63,3 +63,14 @@ bash baseline/prepare.sh
 先按中心仓的[构建指南](https://github.com/ZhiIsland/gs7-center/blob/main/handbook/reference/build.md)准备默认 SDK 卷与 ARM64 Alpine 3.22 镜像。在支持 ARM64 执行及 volume-subpath 的 Docker 环境，在固件仓运行 `bash tests/stock_memory.sh`。可通过 `GS7_VOLUME` 指定已编译的原厂运行库卷，交叉编译仍使用默认工具链卷。仅使用可信的本地构建。
 
 脚本先运行中心 ARM64 接口回归。再只读挂载原厂目标目录的程序和库，使用断网、临时目录和仅用于切换用户与组的两项能力，检查同步及异步诊断。不接入路由器，不写编译卷。
+
+## USB 直装和配置分离回归
+
+本地已有可信的 `gs7-58624:audit`、`gs7-58624:deps`、`gs7-usb-check:arm64` 和构建时的基线卷时，在本仓使用以下命令。选择已独立核对过的镜像和官方 DDNS-Go v6.18.2 Linux ARM64 包。不要使用来源不明的文件。
+
+```sh
+GS7_VOLUME=gs7-58624-p1-01 GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz \
+  bash tests/usb_vm.sh /absolute/path/sample.trx "$EXPECTED_SHA256"
+```
+
+核对当前提交锁定的中心与镜像记录相同。来宾机没有网卡，临时 curl 替身只接受固定地址、参数和降权身份，输出已核验的发布包。此替身只存在于虚拟机。确认日志分别包含 `PASS P6-08 direct install`、`PASS P6-08 updated configuration` 和 `GS7_VM_PASS`。若看到旧样本跳过直装，不能用来证明新版通过。该检查不覆盖设备联网、原厂 HTTPS 认证或真实 DNS。
