@@ -33,7 +33,9 @@ jobs:
           python3 -B tests/test_network_sample.py
           python3 -B tools/test_classify_baselines.py
       - name: Check recovery references and synthetic rejection cases
-        run: python3 -B tools/test_check_recovery.py
+        run: |
+          python3 -B tools/test_check_recovery.py
+          node tests/recovery_page.cjs
       - name: Test management interface
         working-directory: center
         run: |

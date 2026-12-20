@@ -16,10 +16,13 @@ section{background:white;border:1px solid #dce4f0}
 aside{background:#fff2d9;color:#733f00}
 button{border:0;border-radius:9px;padding:12px 18px;font:inherit;background:#184f92;color:white;cursor:pointer}
 button:disabled{opacity:.6}
-output{display:block;margin-top:12px;font-weight:650}
+output{overflow-wrap:anywhere;display:block;margin-top:12px;font-weight:650}
 ul{margin:0;padding:0;list-style:none}
 li{padding:14px 0;border-top:1px solid #dce4f0;overflow-wrap:anywhere}
 li b{display:block}
+#coverage h2{font-size:18px;margin:18px 0 8px}
+#checklist li{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 10px;padding:8px 0;font-size:15px}
+#results [data-ok="false"]{border-left:3px solid;padding-left:10px}
 [data-ok="true"]{color:#086044}
 [data-ok="false"]{color:#a12c24}
 small,summary{color:#455b74}
@@ -34,6 +37,11 @@ code{font-size:13px;overflow-wrap:anywhere}
 <input hidden type="file" multiple id="files">
 <button id="pick" disabled>选择文件核对</button>
 <output id="status" role="status">需要支持本地文件核对的浏览器，请用新版 Edge 或 Chrome 打开。</output>
+<div id="coverage" hidden>
+<h2>本次选了哪些材料？</h2>
+<ul id="checklist"></ul>
+<small>请一次选齐三项。重复选择只算一次，单独的安装程序不能代替救援工具压缩包。材料匹配不代表已完成恢复演练。</small>
+</div>
 <ul id="results"></ul>
 </section>
 <details><summary>这次可以核对哪些文件？</summary><ul id="refs"></ul></details>
@@ -96,7 +104,15 @@ originals.forEach(([file,size,hash],i)=>{
   append(item,'b',names[i]+' · '+size.toLocaleString('zh-CN')+' 字节');
   append(item,'code','SHA-256 '+hash);
 });
-async function inspect(file){
+function showCoverage(found){
+  const list=byId('checklist');
+  for(const i of [0,2,1]){
+    const item=append(list,'li',names[i]);
+    append(item,'b',found.has(i)?'已核对内容':'未匹配').dataset.ok=String(found.has(i));
+  }
+  byId('coverage').hidden=false;
+}
+async function inspect(file,found){
   const item=append(results,'li',file.name);
   let message='文件不匹配，请勿用于恢复。请从华硕 GS7 官方下载页重新获取。';
   let ok=false;
@@ -107,6 +123,7 @@ async function inspect(file){
       const digest=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
       const i=originals.findIndex(([,size,hash])=>size===data.byteLength && hash===digest);
       if(i>=0){
+        found.add(i);
         ok=true;
         message='内容一致 · '+names[i]+'。请核对型号和地区。';
         if(file.name!==originals[i][0].split('/').pop())message+='文件名与原件不同，请核实来源。';
@@ -118,30 +135,38 @@ async function inspect(file){
     }
   }
   append(item,'b',message).dataset.ok=String(ok);
+  if(!ok)results.prepend(item);
   return ok;
 }
 pick.onclick=()=>input.click();
 input.onchange=async()=>{
   const files=Array.from(input.files);
   input.value='';
+  if(pick.disabled)return;
   results.replaceChildren();
+  byId('coverage').hidden=true;
+  byId('checklist').replaceChildren();
   delete statusLine.dataset.ok;
   if(!files.length||files.length>8){
     statusLine.textContent='请一次选择 1 到 8 个文件。';
     return;
   }
   pick.disabled=true;
+  const found=new Set();
   let matches=0;
   try{
     for(const file of files){
       statusLine.textContent='正在核对 '+file.name;
-      if(await inspect(file))matches++;
+      if(await inspect(file,found))matches++;
     }
     const rejected=files.length-matches;
-    statusLine.dataset.ok=String(rejected===0);
+    showCoverage(found);
+    const missing=[0,1,2].filter(i=>!found.has(i)).length;
+    if(rejected||!missing)statusLine.dataset.ok=String(rejected===0);
     statusLine.textContent=rejected
       ? '有 '+rejected+' 个文件不能确认是原厂文件，请勿使用。逐项查看下方结果。'
-      : '所选的 '+matches+' 个文件均与原厂记录一致。请确认机型。';
+      : missing?'所选文件内容一致，还有 '+missing+' 项未核对。'
+      : '三项材料内容均与原厂记录一致。请确认机型、地区和文件来源。';
   }catch{
     statusLine.textContent='核对未完成，请重新选择文件。';
   }finally{pick.disabled=false}

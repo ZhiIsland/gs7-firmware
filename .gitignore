@@ -61,3 +61,4 @@
 !/tests/test_network_sample.py
 !/tests/test_variant_build.py
 !/docs/recovery.html
+!/tests/recovery_page.cjs
