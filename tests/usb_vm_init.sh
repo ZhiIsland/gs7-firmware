@@ -33,6 +33,45 @@ mount -t ubifs ubi0:jffs /jffs
 "$V" status
 if test -f /client; then
     ctl=/usr/sbin/gs7-ddns-install
+    # Only an exact legacy response opts out. Match the full response to
+    # catch disclosure of the domain, provider or credentials. Never echo it.
+    legacy_status='{"ok":true,"state":"stopped","dnsVerified":false}'
+    settings_probe=$("$ctl" status)
+    if test "$settings_probe" = "$legacy_status"; then
+        has_settings=no
+        echo 'SKIP DDNS settings state: legacy helper'
+    else
+        has_settings=yes
+    fi
+    check_settings(){
+        want_status=$legacy_status
+        if test "$has_settings" = yes; then
+            want_status=$(printf '{"ok":true,"state":"stopped","dnsVerified":false,"settings":"%s"}' "$1")
+        fi
+        ctl_status=$("$ctl" status)
+        test "$ctl_status" = "$want_status"
+        if test -x /api; then
+            api_status=$(printf ddns:status | /api)
+            test "$api_status" = "$want_status"
+        fi
+    }
+    # Only the test client runs as 48731 in this isolated guest. Read the
+    # process high-water mark, not VmPeak (virtual address space).
+    client_memory(){
+        awk -v origin="$1" '
+          FNR==1 { selected=0 }
+          $1=="Uid:" && $2==48731 && $3==48731 { selected=1; clients++ }
+          selected && $1=="VmRSS:" && $3=="kB" { rss=$2; readings++ }
+          selected && $1=="VmHWM:" && $3=="kB" { peak=$2; readings++ }
+          END {
+            if (origin=="stopped") exit (clients!=0)
+            if (clients!=1 || readings!=2 || !(rss+0>0) || peak+0<rss+0) exit 1
+            printf "DDNS memory %s rss=%d peak=%d KiB\n",origin,rss,peak
+          }
+        ' /proc/[0-9]*/status
+    }
+    check_settings missing
+    test ! -e /jffs/.gs7-center/ddns-go
     if test -x /api; then
         upload_client(){
             result=$(printf 'ddns:%s' "$1" | /api)
@@ -73,15 +112,27 @@ if test -f /client; then
 {"dnsconf":[{"ipv4":{"enable":true,"gettype":"url","url":"https://api.ipify.org","domains":["example.invalid"]},"ipv6":{"enable":false},"dns":{"name":"cloudflare","secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}],"notallowwanaccess":true}
 CONFIG
     }
+    check_settings missing
     configure_client
+    check_settings ready
+    if test "$has_settings" = yes; then
+        # Damage only the disposable guest fixture, retaining private mode.
+        config=/jffs/.gs7-center/ddns-go/service.json
+        printf 'x\n' >> "$config"
+        damaged_config=$(sha256sum "$config")
+        check_settings invalid
+        test "$(sha256sum "$config")" = "$damaged_config"
+        configure_client
+    fi
     umount /jffs
     mount -t ubifs ubi0:jffs /jffs
     "$ctl" verify
-    "$ctl" status | grep '"state":"stopped"'
+    check_settings ready
     for round in 1 2 3; do
         "$ctl" start
         sleep 1
         "$ctl" status | grep '"state":"running"'
+        client_memory internal
         awk '$4=="0A"{exit 1}' /proc/net/tcp /proc/net/tcp6
         if response=$("$ctl" remove); then exit 1; fi
         echo "$response" | grep '"error":"busy"'
@@ -89,7 +140,9 @@ CONFIG
         # must mean the supervisor has already released its shared lock.
         "$ctl" stop
         "$ctl" clear
+        client_memory stopped
         test ! -e /jffs/.gs7-center/ddns-go/service.json
+        check_settings missing
         if test "$round" != 3; then configure_client; fi
     done
     if test -x /api; then
@@ -98,6 +151,10 @@ CONFIG
         "$ctl" remove
     fi
     test -z "$(ls -A /jffs/.gs7-center/ddns-go)"
+    check_settings missing
+    if test "$has_settings" = yes; then
+        echo 'PASS DDNS settings missing, ready, invalid, remount and clear without disclosure'
+    fi
     echo "PASS UBIFS offline DDNS lifecycle"
 fi
 for i in $(seq 1 80); do test ! -b /dev/sda || break; sleep .1; done
@@ -311,7 +368,7 @@ if test "$ddns_usb" = yes; then
                 test "$(stat -c %i "$external/client")" = "$installed_inode"
             fi
             operate ddns-check ddns-go '"state":"verified"'
-            "$ctl" status | grep '"state":"stopped"'
+            check_settings missing
         done
         operate ddns-remove ddns-go '"state":"absent"'
         test -z "$(ls -A "$external")"
@@ -349,12 +406,13 @@ MOCK
         operate prepare ddns-go '"state":"ready"'
         operate ddns-install ddns-go '"state":"ready"'
         test -z "$(ls -A "$internal")"
-        "$ctl" status | grep '"state":"stopped"'
+        check_settings missing
         operate ddns-check ddns-go '"state":"verified"'
         original=$(stat -c %i "$external/client")
         reject_volume ddns-install "$ID"
         test "$(stat -c %i "$external/client")" = "$original"
         configure_client
+        check_settings ready
         config_digest=$(sha256sum "$internal/service.json")
         check_separation
         operate ddns-start ddns-go '"state":"running_usb"'
@@ -366,6 +424,7 @@ MOCK
         test ! -e "$external"
         test "$(sha256sum "$internal/service.json")" = "$config_digest"
         "$ctl" clear
+        check_settings missing
         test -z "$(ls -A "$internal")"
         rm /usr/sbin/curl
         echo 'PASS P6-08 direct install to ext4 via mock curl, no internal client, no overwrite, USB start/stop and cleanup'
@@ -417,7 +476,7 @@ MOCK
     reject_volume ddns-check "$ID"
     reject_volume ddns-start "$ID"
     reject_volume ddns-restore "$ID"
-    "$ctl" status | grep '"state":"stopped"'
+    check_settings ready
     test ! -e "$internal/client"
     check_separation
     chmod 600 "$external/client"
@@ -427,6 +486,7 @@ MOCK
     reject_volume ddns-start wrong-volume-1234
     ddns_volume ddns-start running_usb
     sleep 1
+    client_memory usb
     "$ctl" status | grep '"state":"running"'
     awk '$4=="0A"{exit 1}' /proc/net/tcp /proc/net/tcp6
     test ! -e "$internal/client"
@@ -440,12 +500,16 @@ MOCK
     umount "$M"
     "$ctl" status | grep '"state":"running"'
     "$ctl" stop
+    client_memory stopped
+    test ! -e "$internal/client"
+    check_settings ready
     if test "$direct" = yes; then
         sed 's/example\.invalid/offline.invalid/' "$internal/service.json" | "$ctl" configure
         updated=$(sha256sum "$internal/service.json")
         test "$updated" != "$config_digest"
         grep -qF 'offline.invalid' "$internal/service.json"
         config_digest=$updated
+        check_settings ready
         test "$(ls -A "$internal")" = service.json
         echo 'PASS P6-08 updated configuration with neither USB nor internal client'
     fi
@@ -456,7 +520,7 @@ MOCK
     mount -t ext4 -o nodev,nosuid /dev/sda "$M"
     check_separation
     echo 'PASS P6-08 live service releases disk, missing volume does not write back'
-    "$ctl" status | grep '"state":"stopped"'
+    check_settings ready
     test ! -e "$internal/client"
     ddns_volume ddns-restore restored
     "$ctl" verify
@@ -469,6 +533,7 @@ MOCK
     "$ctl" status | grep '"state":"running"'
     "$ctl" stop
     "$ctl" clear
+    check_settings missing
     "$ctl" remove
     test -z "$(ls -A "$internal")"
     echo 'PASS P6-08 USB DDNS export, identity, corruption, singleton, USB-only start, restore and cleanup'
