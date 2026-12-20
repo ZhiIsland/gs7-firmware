@@ -46,6 +46,7 @@ def review(batch, variant, content):
     rows = content[len(prefix):].splitlines()
     require(len(rows) == len(ORDER), '记录行数不完整')
     pending = []
+    passed = {}
     for code, name, line in zip(ORDER, NAMES, rows):
         cells = [item.strip() for item in line.split('|')]
         require(len(cells) == 7 and cells[:3] == ['', code, name] and not cells[-1],
@@ -65,8 +66,20 @@ def review(batch, variant, content):
                 raise ValueError(code + ' 日期无效') from None
         if state != '通过':
             pending.append(code + ' ' + state)
-        elif code == 'M12':
-            require(not any(not item.endswith(' 不适用') for item in pending), '前序项目尚需复核，不能把整机标为通过')
+            continue
+        if code == 'M12':
+            require(all(item.endswith(' 不适用') for item in pending), '前序项目尚需复核，不能把整机标为通过')
+            prerequisites = tuple(passed)
+        elif code == 'M01':
+            prerequisites = ()
+        elif code in ('M02', 'M03'):
+            prerequisites = ('M01',)
+        else:
+            prerequisites = ('M02', 'M03')
+        for prior in prerequisites:
+            require(prior in passed, code + ' 通过前需先通过 ' + prior)
+            require(date >= passed[prior], code + ' 通过日期早于 ' + prior)
+        passed[code] = date
     return pending
 
 

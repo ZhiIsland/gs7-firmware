@@ -695,3 +695,18 @@ docker run --rm --pull=never --network none --read-only --cap-drop=ALL --securit
 复测在现有 `GS7_DDNS_ARCHIVE`、`GS7_SMART_ARCHIVE` 和 `GS7_VOLUME` 之外，设置 `GS7_DDNS_NEXT_ARCHIVE` 为本机官方 `ddns-go_6.18.3_linux_arm64.tar.gz` 绝对路径。虚拟机不联网。模拟服务商和 300 秒更新周期另在断网 ARM64 容器验证，不能据此确认实际域名、原厂内核或实机启动。未执行刷写。
 
 该中心提交的公开市场许可附件与声明一度不一致，导致中心 CI 失败。仅修订下载附件后，[中心 CI 已通过](https://github.com/ZhiIsland/gs7-center/actions/runs/50616480276)，未改设备代码。此表仍使用实际构建输入的提交和摘要。
+
+## P5 市场上架状态检查
+
+固件 `df5b5c26f487dcaf045efaddc8aad0b6b85ab893` 固定中心 `c69c72d42c7c039a4480d8f1e5d30252303e3f85`，原厂基线 SHA-256 为 `4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293`。
+
+| 选择 | 字节 | 较 1f81f78 同版变化 | SHA-256 |
+|---|---:|---:|---|
+| 标准保留 UU | 67,958,692 | +940 | `c34a616a8f16fc5d9a3b8200e0fb8be536cf1f41cfea7a2ab131f66e42940e5c` |
+| 紧凑保留 UU | 67,793,852 | +940 | `47e89c7c95b7bd93ff8dbb37f68e02ec43fbf143904e694e3cb706b78ad389fd` |
+| 标准关闭 UU | 67,954,872 | +952 | `99e5583e32fca196af459941740030751fcd74a814444dc267f6ede1a40d927c` |
+| 紧凑关闭 UU | 67,790,016 | +940 | `46780a46e955818edd865a5da8827f370d80f67483572322b627ac10a88e5c95` |
+
+批次 `batch-c69c72d42c7c.VhcpoN`。四版均已回读，恢复工具排除这四个离线样本。逐版检查文件系统内管理页包含兼容清单、下载前复核和目录过期处理。原有启动依赖、服务边界和交付差异检查通过。驱动及加载顺序差异仍需实测。
+
+沿用上批条件，断网 ARM64 虚拟机无盘四轮、有虚拟盘四轮均通过。市场联网行为由[中心测试](https://github.com/ZhiIsland/gs7-center/actions/runs/50617291949)另行核对。未验证实际设备登录、跨域下载、原厂恢复与升级接受性。未刷写。

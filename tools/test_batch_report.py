@@ -57,6 +57,28 @@ class Report(unittest.TestCase):
         declined = sheet.replace('兼容性核对 | 通过', '兼容性核对 | 不适用')
         self.assertEqual(acceptance.review(self.root, 'standard-off', declined), ['M10 不适用'])
 
+    def test_acceptance_stages(self):
+        blank = acceptance.template(self.root, 'compact-off')
+
+        def review(results):
+            rows = blank.splitlines()
+            for idx, row in enumerate(rows):
+                for code, result in results.items():
+                    if row.startswith('| ' + code + ' |'):
+                        state, day = result
+                        rows[idx] = row.replace('待测 |  |  |', f'{state} | 2026-01-{day:02} | sample |')
+            return acceptance.review(self.root, 'compact-off', '\n'.join(rows))
+
+        early = {'M01': ('通过', 2), 'M03': ('通过', 3)}
+        base = dict(early, M02=('通过', 4))
+        for case in [dict(early, M01=('失败', 2)), dict(early, M04=('通过', 5)),
+                     dict(base, M03=('通过', 1)), dict(base, M15=('通过', 3)),
+                     dict(dict.fromkeys(acceptance.ORDER, ('通过', 5)), M12=('通过', 4))]:
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                review(case)
+        self.assertEqual(len(review(dict(base, M04=('通过', 6), M05=('通过', 4)))), 10)
+        self.assertEqual(len(review({'M01': ('失败', 1), 'M02': ('阻塞', 1)})), 15)
+
     def test_report(self):
         self.assertIn('紧凑关闭 UU', report(self.root))
         self.assertEqual(report(self.root, self.root).count('| +0 |'), 4)
