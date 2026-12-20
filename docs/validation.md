@@ -91,3 +91,16 @@ Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 
 [中心检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50574756403)和[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50574755354)通过。线上市场和镜像导出的管理页在浏览器中验证 Linux ARM64 官方压缩包，拒绝大小异常及同长度损坏样本，校验过程中没有上传。
 
 复测原厂运行库时，设置 GS7_VOLUME 指向已构建的基线卷，执行 `bash tests/stock_ddns.sh /absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz /absolute/path/checksums.txt`。脚本使用本地工具链和原厂运行库，在断网 ARM64 容器中用临时目录编译并验证暂存、只读复核、移除和缺失状态。临时目录替代了生产 UBIFS，未执行上游客户端。路由器启动、实际存储、常驻服务和域名更新未测。
+
+## P6-06、P7-08、P9-01 外置工具、动态解析与紧凑布局
+
+[固件 ce3d734](https://github.com/ZhiIsland/gs7-firmware/commit/ce3d734) 固定[中心 480ed6f](https://github.com/ZhiIsland/gs7-center/commit/480ed6f)。输入的 58624 本地基线 SHA-256 为 `4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293`。下表仅用于辨认离线样本。
+
+| 布局 | 打包用时 | 字节 | SHA-256 |
+|---|---:|---:|---|
+| standard | 63 s | 67,873,404 | `cdb9b6422fda8598bc559b866fa337d33159f1e6366eab0620060a9345b95638` |
+| compact | 62 s | 67,713,268 | `37d6ea309a90a47a457033e9852d2949c8f4b65c5849653d3e3067e1143edecc` |
+
+- 比上一版增加 `usr/sbin/gs7-volume`，更新管理页、httpd 和专用 DDNS-Go 工具。没有删除文件。两种布局之间内核、设备树及尾部一致。紧凑布局回读核对 3,160 条路径，两个独立镜像的文件内容、类型、权限、属主无差异，九处仅修改时间变化。缩小 160,136 字节，未证明运行速度变化。
+- [中心 CI](https://github.com/ZhiIsland/gs7-center/actions/runs/50576324767) 与[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50576323657)通过。用标准版导出页面验证模拟 HTTPS 表单和启停状态，另经隔离传输检查内存诊断。断网 ARM64 容器运行原版 Linux 客户端并向本地模拟服务发送两家服务商的新增和修改请求，确认状态分类和时间。已用原厂动态库验证临时目录安装、只读复核与移除。
+- USB 目录和交换文件在容器模拟卷中测试，交换系统调用使用替身。未接入物理 U 盘，未启用真实交换区。没有实机刷写、设备启动、原厂登录链、真实 DNS 传播、转发性能或恢复演练证据。见[验收表](acceptance.md)。

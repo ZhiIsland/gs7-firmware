@@ -5,7 +5,7 @@
 | 入口 | 作用 |
 |---|---|
 | [baseline](../baseline/README.md) | 下载并核对华硕 GPL 和工具链，建立独立编译卷，编译原厂基线 |
-| [build.sh](../build.sh) | 只读挂载已编译基线，重编 httpd 和离线安装工具 gs7-ddns-install，加入中心，重打包并检查差异 |
+| [build.sh](../build.sh) | 只读挂载已编译基线，重编 httpd、gs7-ddns-install 和 gs7-volume，加入中心，重打包并检查差异 |
 | [center](../center) | Git 子模块固定中心版本。src/httpd.py、src/native.sh 和 src/integrate.py 实现接口注册、交叉编译和菜单集成 |
 | [验证记录](validation.md) | 离线结果、缺口、验收与恢复前提 |
 
@@ -37,6 +37,10 @@ bash baseline/prepare.sh
 ```
 
 从成功校验的最后一行取得 GS7_BASE_SHA256。核对后导出该变量，执行 `bash build.sh`。各卷的输出相互独立。重复构建同一卷前请归档原有输出。
+
+## 紧凑布局与验收
+
+默认使用 standard。设置 `GS7_PROFILE=compact` 时按[紧凑布局](optimization.md)重排只读文件系统，并额外回读校验。两种结果分目录保存，均须保留 SHA256SUMS 和 build-record.txt。使用[性能对照](benchmark.md)记录前后数据，另见[实机验收表](acceptance.md)。
 
 ## 比较两个本地构建
 

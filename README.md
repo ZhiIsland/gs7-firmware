@@ -20,6 +20,9 @@
 - **内置实用工具**　查看 CPU 和内存趋势、检查 JFFS 空间与硬件加速状态，直接打开路由表和网络日志。
 - **按需扩展**　从[插件市场](https://zhiisland.github.io/gs7-center/)获取内存诊断与个人监控面板。软件中心无需外置存储，启动时不等待市场连接。
 
+- **动态解析**　独立安装 DDNS-Go 后，可在原 HTTPS 后台配置 DNSPod 或 Cloudflare，手动启停并查看客户端报告。
+- **可选存储与紧凑布局**　[USB 目录与交换空间](https://github.com/ZhiIsland/gs7-center/blob/main/handbook/reference/usb.md)均需明确启用。[紧凑布局](docs/optimization.md)保留原有功能，实际性能请按[采样指南](docs/benchmark.md)验证。
+
 ## 支持机型与下载
 
 | 机型 | 基础固件 | 当前状态 |
@@ -29,7 +32,7 @@
 
 > **暂无可刷写的固件下载。** 上图为软件中心的模拟界面。现有镜像只做了离线检查，尚未完成实机启动与恢复验证。请勿将自行编译的文件当作官方恢复镜像。
 
-[华硕官方固件](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/) · [恢复文件核对](docs/recovery.md) · [查看验证范围](docs/validation.md)
+[华硕官方固件](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/) · [恢复文件核对](docs/recovery.md) · [查看验证范围](docs/validation.md) · [实机验收表](docs/acceptance.md)
 
 ## 获取源码
 
