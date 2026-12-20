@@ -87,3 +87,37 @@ python3 -B tests/router_benchmark.py memory --input samples.jsonl
 默认示例每分钟采样一次，共 61 个点。查看可用内存最低值、首末变化、换入换出页数与 OOM 次数。缺少计数、设备重启或计数回退时，不能将全程变化记作零。短时波动不能单独证明内存泄漏。离线回归使用 `python3 -B tests/router_benchmark.py memory-test`。当前只验证了合成输入，尚无改版设备长期运行数据。
 
 `swap_KiB` 把每次采集的 SwapTotal 与 SwapFree 配对计算。查看启用样本数、最大容量、已用空间峰值和占比峰值。容量可变时两个峰值可能来自不同时间点。交换区未启用时占比为空。可用值大于总量时计入 invalid 并跳过，旧报告缺少这两项时峰值为空。该数据是系统所有交换区的合计，不能单独归因于某块 USB 盘。结合换页计数和响应时间评估是否有必要启用交换区。
+
+### P9-03 无外接存储时的启动文件与网络服务
+
+**软件中心没有新增开机脚本，也没有把下表中的核心服务或动态库放到 U 盘。** 本次在断网容器内逐个解包官网 58624、P1-01 本地 GPL 基线和中心 1aace1b 四版镜像。只读比较文件与启动依赖，不运行路由器程序。六个系统都没有挂载用户存储。
+
+| 对照范围 | 离线结果 |
+|---|---|
+| 启动脚本与工具脚本 | 45 个 `.sh` 和另外 21 个以 `#!` 开头的普通文件，内容、权限和属主均相同 |
+| 默认配置 | `rom/etc/` 和 `etc_ro/` 下 97 个路径，文件内容和链接目标相同。官网的 `rom/etc/afc/location_ref.cfg` 权限为 0644，基线和四版为 0755 |
+| 系统初始化、热插拔、看门狗、联网、拨号、DNS、对时、防火墙、无线和管理后台 | [17 个入口](../tests/service_boundary.py)通过内置路径找到 41 个去重后的程序和动态库，依赖名称及解析到的目标一致。另将软件中心两个辅助程序加入检查时为 44 个 |
+| 相对 P1-01 的全部网页目录外改动 | 保留 UU 的两版均仅修改 httpd、新增 gs7-ddns-install 和 gs7-volume。关闭 UU 的两版额外修改 rc 和 ntp。四版都保留原有入口权限，两个新程序为 root 所有且权限 0500 |
+
+`/sbin/init`、`/sbin/wanduck`、`/sbin/hotplug` 等共用 rc。关闭 UU 会替换这个启动程序，因此即使启动脚本不变，也必须检查冷启动、首次校时、断网重连、USB 事件和 DHCP。测试同时核对 rc、ntp 的固定摘要和 `exec_uu` 命令标记，避免误用另一种构建。
+
+官网与 GPL 基线的 41 个文件里有 7 个存在差异，涉及 BusyBox、libc、libasc、libcrypto、liblldpctl、libshared 和 networkmap。这些文件在四版中均沿用 GPL 基线。liblldpctl 还保留各自的编译目录搜索路径，两个目录在镜像里均不存在。测试仅允许这两种已知缺失路径，继续从系统内置目录查找依赖。
+
+此处比较 ELF 的解释器和声明的动态依赖，不检查运行时额外加载的库、NVRAM、设备保留的设置、挂载时序或启动过程中实际执行的命令。尚未验证真实无盘冷启动、网络连通性与对时，相关结果保留在 M02、M11。
+
+#### 复核方法
+
+从固件仓根目录运行。第一条使用合成文件模拟动态库缺失、路径指向外接盘、无扩展名脚本识别和误改配置等情况。第二条要求已有 P1-01 基线卷、审计工具镜像及该批五份 TRX 副本，按摘要识别输入，临时目录随容器销毁。
+
+```sh
+python3 -B tests/test_service_boundary.py
+docker volume inspect gs7-58624-p1-01 >/dev/null &&
+docker run --rm --pull=never --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=1g --memory=3g --cpus=4 \
+  -v gs7-58624-p1-01:/work:ro -v "$PWD/tests:/audit/tests:ro" -v "$PWD/tools:/audit/tools:ro" \
+  -v "$PWD/out/GS7-1aace1b:/input:ro" gs7-58624:audit sh -ec '
+    python3 -B /audit/tests/check_services.py \
+      /work/src/asuswrt/release/src-mtk-7988_7990/router/aarch64-musl/target.image \
+      /input/recovery-official/*.trx /input/0*/*.trx
+  '
+```

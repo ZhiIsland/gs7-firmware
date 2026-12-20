@@ -95,7 +95,7 @@ def verify_hashes(get, node, part):
     return sorted(hashes)
 
 
-def inspect(trx):
+def inspect(trx, check_root=None):
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
         data = trx.read_bytes()
@@ -122,6 +122,8 @@ def inspect(trx):
                 parts[name]['timestamp'] = struct.unpack_from('<I', part, 8)[0]
                 tool('unsquashfs', '-processors', '2', '-no-progress', '-d', base / 'root', dst)
                 tree = inventory(base / 'root')
+                if check_root is not None:
+                    check_root(base / 'root', tree)
         return {
             'bytes': len(data), 'sha256': digest(data), 'uboot': uboot,
             'fit_timestamp': int(get('-t', 'u', '/', 'timestamp')),

@@ -65,3 +65,6 @@
 !/tests/check_delivery.py
 !/tests/module_sections.py
 !/tests/kernel_delivery.py
+!/tests/service_boundary.py
+!/tests/check_services.py
+!/tests/test_service_boundary.py
