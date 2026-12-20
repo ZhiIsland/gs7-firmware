@@ -564,15 +564,17 @@ if test -f /client; then
             result=$(printf 'ddns:%s' "$1" | /api)
             job=$(echo "$result" | sed -n 's/.*"jobId":"\([a-f0-9]*\)".*/\1/p')
             test "${#job}" = 32
+            source_file=/client
+            if test "$1" = begin-upgrade; then source_file=/client-next; fi
             i=0
             while test "$i" -lt 84; do
                 { printf 'ddns:chunk %s %s\n' "$job" "$((i*131072))"
                   if test "$i" = 0 && test "${4:-}" = damaged; then
                       # Replace the ELF magic byte without changing the size.
                       printf X
-                      dd if=/client bs=131072 count=1 2>/dev/null | tail -c +2
+                      dd if="$source_file" bs=131072 count=1 2>/dev/null | tail -c +2
                   else
-                      dd if=/client bs=131072 skip="$i" count=1 2>/dev/null
+                      dd if="$source_file" bs=131072 skip="$i" count=1 2>/dev/null
                   fi
                 } | /api | grep -q '"state":"receiving"'
                 i=$((i+1))
@@ -602,6 +604,45 @@ CONFIG
     check_settings missing
     configure_client
     check_settings ready
+    if test -f /client-next; then
+        version_task(){
+            result=$(printf 'ddns:%s' "$1" | /api)
+            job=$(echo "$result" | sed -n 's/.*"jobId":"\([a-f0-9]*\)".*/\1/p')
+            test "${#job}" = 32
+            for attempt in $(seq 1 100); do
+                result=$(printf 'ddns:poll %s' "$job" | /api)
+                case "$result" in *'"state":"running"'*) sleep .2 ;; *) break ;; esac
+            done
+            echo "$result" | grep -F "\"state\":\"$2\""
+        }
+        printf status | /api | grep -qF '"ddnsVersions":true'
+        dir=/jffs/.gs7-center/ddns-go
+        before_settings=$(sha256sum "$dir/service.json")
+        version_task version version_old
+        "$ctl" auto-enable
+        upload_client begin-upgrade commit failed damaged
+        version_task version version_old
+        upload_client begin-upgrade commit upgraded
+        umount /jffs
+        mount -t ubifs ubi0:jffs /jffs
+        version_task version version_new
+        cmp /client-next "$dir/client"
+        cmp /client "$dir/.client.previous"
+        test ! -e "$dir/autostart"
+        test "$(sha256sum "$dir/service.json")" = "$before_settings"
+        "$ctl" start
+        "$ctl" status | grep -qF '"state":"running"'
+        "$ctl" stop
+        version_task rollback rolled_back
+        umount /jffs
+        mount -t ubifs ubi0:jffs /jffs
+        version_task version version_old
+        cmp /client "$dir/client"
+        test ! -e "$dir/.client.previous"
+        test ! -e "$dir/autostart"
+        test "$(sha256sum "$dir/service.json")" = "$before_settings"
+        echo 'PASS P4 DDNS upgrade, retained original, new launch, rollback and consent revocation'
+    fi
     if test "$has_settings" = yes; then
         # Damage only the disposable guest fixture, retaining private mode.
         config=/jffs/.gs7-center/ddns-go/service.json

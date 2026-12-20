@@ -19,6 +19,11 @@ if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
   [[ -f $GS7_DDNS_ARCHIVE && ! -L $GS7_DDNS_ARCHIVE && $GS7_DDNS_ARCHIVE == /* && $GS7_DDNS_ARCHIVE != *:* ]]
   client=(-v "$GS7_DDNS_ARCHIVE:/ddns.tar.gz:ro")
 fi
+if [[ -n ${GS7_DDNS_NEXT_ARCHIVE:-} ]]; then
+  [[ -n ${GS7_VOLUME:-} && -n ${GS7_DDNS_ARCHIVE:-} && -f center/src/ddns_versions.h ]]
+  [[ -f $GS7_DDNS_NEXT_ARCHIVE && ! -L $GS7_DDNS_NEXT_ARCHIVE && $GS7_DDNS_NEXT_ARCHIVE == /* && $GS7_DDNS_NEXT_ARCHIVE != *:* ]]
+  client+=(-v "$GS7_DDNS_NEXT_ARCHIVE:/next.tar.gz:ro")
+fi
 smart=no
 trial=no
 if [[ -f center/src/smart_files.h ]]; then smart=yes; fi
@@ -99,6 +104,11 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     tar xOzf /ddns.tar.gz ddns-go >root/client
     echo "0ca6d53041c715a2af858cd448b4f77a08e2e210bfdb44f7807253f27dc1861b  root/client" | sha256sum -c -
   fi
+  if test -f /next.tar.gz; then
+    echo "8438b1abdcec9e93d3ed1e226f23a34123e90d98148a0cdb8d47734a74ca945e  /next.tar.gz" | sha256sum -c -
+    tar xOzf /next.tar.gz ddns-go >root/client-next
+    echo "a42d770e977a312a5c07fcef681bfd24a84ecf3f0124c62f993f8d4debb0886e  root/client-next" | sha256sum -c -
+  fi
   vm_timeout=120
   if test -f /smart.tar.gz; then
     cp /smart.tar.gz root/smart-archive
@@ -155,6 +165,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
       fi
     fi
   fi
+  if test -f /next.tar.gz; then grep -q "^PASS P4 DDNS upgrade" result; fi
   if test -f /plugins/repair-required; then grep -q "^PASS P4 interrupted repair" result; fi
   if test -f /plugins/diag-required; then
     if test "$GS7_VM_MODE" = diskless; then
