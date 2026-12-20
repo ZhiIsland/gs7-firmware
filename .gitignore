@@ -52,3 +52,4 @@
 !/tests/usb_vm_pages.c
 !/tests/usb_vm.Dockerfile
 !/tests/usb_vm_ubi.c
+!/tests/usb_vm_api.c

@@ -13,6 +13,24 @@ if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
   client=(-v "$GS7_DDNS_ARCHIVE:/ddns.tar.gz:ro")
 fi
 opts=(--rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64)
+api=()
+if [[ -n ${GS7_VOLUME:-} ]]; then
+  [[ $GS7_VOLUME =~ ^gs7-[a-z0-9-]+$ ]]
+  [[ $(git rev-parse HEAD:center) == $(git -C center rev-parse HEAD) && -z $(git -C center status --porcelain) ]]
+  docker volume inspect "$GS7_VOLUME" >/dev/null
+  mkdir -p out
+  stage=$(mktemp -d "$PWD/out/vm-api.XXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  docker run "${opts[@]}" --platform linux/amd64 --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+    -v "$GS7_VOLUME:/work:ro" -v "$PWD/center/src:/src:ro" -v "$PWD/tests/usb_vm_api.c:/api.c:ro" \
+    -w /work/src/asuswrt/release/src-mtk-7988_7990/router -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 \
+    gs7-58624:deps sh -ec '
+      /opt/openwrt-gcc840_musl.aarch64/bin/aarch64-openwrt-linux-musl-gcc -Os -Wall -Werror \
+        -I/src -Iopenssl/include -Lopenssl /api.c -lcrypto -o /tmp/api >&2
+      cat /tmp/api
+    ' >"$stage/api"
+  api=(-v "$stage/api:/api:ro")
+fi
 docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   -v "$1:/input.trx:ro" -e EXPECTED="$2" gs7-58624:audit sh -ec '
   cd /tmp
@@ -25,12 +43,13 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install >&2
   tar cf - lib usr
 ' | docker run -i "${opts[@]}" --memory 1g --cpus 2 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
-  "${client[@]}" -v "$PWD/tests/usb_vm_pages.c:/probe.c:ro" -v "$PWD/tests/usb_vm_ubi.c:/ubi.c:ro" \
+  ${client[@]+"${client[@]}"} ${api[@]+"${api[@]}"} -v "$PWD/tests/usb_vm_pages.c:/probe.c:ro" -v "$PWD/tests/usb_vm_ubi.c:/ubi.c:ro" \
   -v "$PWD/tests/usb_vm_init.sh:/guest-init:ro" gs7-usb-check:arm64 sh -ec '
   set -o pipefail
   cd /tmp
   mkdir -p root/bin root/dev root/proc root/sys root/tmp root/modules
   tar xf - -C root
+  if test -s /api; then cp /api root/api; chmod 500 root/api; fi
   cc -std=c11 -Wall -Wextra -Werror -static -Os /probe.c -o root/page-test
   cc -std=c11 -Wall -Wextra -Werror -static -Os /ubi.c -o root/mkvol-test
   if test -f /ddns.tar.gz; then

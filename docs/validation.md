@@ -129,3 +129,20 @@ GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz \
 |---|---:|---|
 | standard | 67,873,344 | `30e6e8e4fe7744e3890ee0f99674bec87691b174cc2a4b655aa470c9ddda6754` |
 | compact | 67,713,216 | `239614a06888eed6f0878a2eeb574a78b3255571f9ff550d6f7dea8e5c386537` |
+
+## P6-07 通过存储弹窗手动管理外置目录和交换文件
+
+[固件 37209bc](https://github.com/ZhiIsland/gs7-firmware/commit/37209bc) 固定[中心 31dc7d7](https://github.com/ZhiIsland/gs7-center/commit/31dc7d7)。沿用上节的 58624 本地基线。原厂 HTTPS 管理端口下的「存储空间 → USB 与交换空间」提供七项独立操作。仅手动提交，需预先登记专用盘，详见[存储指南](https://github.com/ZhiIsland/gs7-center/blob/31dc7d7/handbook/reference/usb.md)。登录、打开弹窗和全系统内存统计均不扫描外置盘。活动交换区不能拔盘。
+
+- [中心 CI](https://github.com/ZhiIsland/gs7-center/actions/runs/50577947358)与[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50577945849)通过。模拟页面在 320、390、1280 像素视口及 340 像素容器检查七种操作、确认、关窗、超时及 HTTP 隐藏。断网 ARM64 接口测试以替身程序核对参数、退出码、任务互斥和开关。
+- 复测时在上节虚拟机命令额外设置 `GS7_VOLUME` 为构建时的只读基线卷名。脚本用本地 58624 SDK 编译独立的测试入口，调用子模块的请求解析与输出处理函数，使用镜像中的原厂运行库和存储工具。省略变量时仍走命令行测试。该入口仅存在于临时测试环境，未集成进固件。
+- 虚拟机中用测试标志代替 HTTPS，未运行原厂 httpd 登录认证、真实路由器内核和物理 U 盘。实机 M03、M07、M08 仍待验证。
+
+两份样本并行构建约 102 秒。逐一解包比对 3,160 条路径，九处修改时间不同，内容、链接、类型、权限和属主一致。检查 httpd 和管理页都包含对应入口。紧凑版减少 163,204 字节，实机性能未测。
+
+| 布局 | 字节 | 离线样本 SHA-256 |
+|---|---:|---|
+| standard | 67,877,732 | `6576187d5bca4641ec945ab98dbd284f2c31d0f6c775fca82e71941a3c9cee5d` |
+| compact | 67,714,528 | `d1f99d4d1471f8f588116a0d0242562a7e3e70826bfa487ad63adc3b9e1b9835` |
+
+两版在来宾系统中均通过七项异步任务、活动交换文件拒删、停用后模拟掉盘及 DDNS-Go 三轮立即清除。每次各写出、读入 1,024 页，虚拟盘读写各 8,192 个扇区，4 MiB 回读一致。

@@ -61,7 +61,6 @@ CONFIG
     test -z "$(ls -A /jffs/.gs7-center/ddns-go)"
     echo "PASS UBIFS offline DDNS lifecycle"
 fi
-umount /jffs
 for i in $(seq 1 80); do test ! -b /dev/sda || break; sleep .1; done
 D=$(cat /sys/block/sda/dev)
 readlink /sys/dev/block/"$D"
@@ -81,11 +80,41 @@ if "$V" remove-empty "$M" "$D" "$ID" example; then exit 1; fi
 rm "$M/gs7-plugins/example/test"
 "$V" remove-empty "$M" "$D" "$ID" example
 echo "PASS real ext4 directory lifecycle"
-"$V" swap-prepare "$M" "$D" "$ID" 16
-"$V" swap-on "$M" "$D" "$ID" 16
+# With the optional SDK bridge, drive the same helper via the asynchronous
+# center API. Authentication and HTTPS transport are not emulated here.
+operate(){
+    if test ! -x /api; then
+        "$V" "$1" "$M" "$D" "$ID" "$2"
+        return
+    fi
+    result=$(printf '%s' "volume:$1 fixture $D $ID $2" | /api)
+    job=$(echo "$result" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
+    test "${#job}" = 32
+    for attempt in $(seq 1 160); do
+        result=$(printf '%s' "volume:poll $job" | /api)
+        case "$result" in
+            *'"state":"running"'*) sleep .2 ;;
+            *) echo "$1 $result"; echo "$result" | grep -qF "$3"; return ;;
+        esac
+    done
+    exit 1
+}
+if test -x /api; then
+    printf volume:status | /api | grep '"activeSwaps":0'
+    operate prepare sample '"state":"ready"'
+    operate check sample '"state":"ready"'
+    operate remove-empty sample '"state":"absent"'
+    test ! -e "$M/gs7-plugins/sample"
+fi
+operate swap-prepare 16 '"state":"ready"'
+operate swap-on 16 '"state":"active"'
 cat /proc/swaps
 awk 'NR==2 && $1=="/tmp/mnt/fixture/gs7-plugins/gs7-swap/swap-v1" && $2=="file" && $3==16380 {ok=1}END{exit !ok || NR!=2}' /proc/swaps
 "$V" status | grep '"activeSwaps":1'
+if test -x /api; then
+    printf volume:status | /api | grep '"activeSwaps":1'
+    operate swap-remove 16 '"error":"active"'
+fi
 if "$V" swap-remove "$M" "$D" "$ID" 16; then exit 1; fi
 mkdir /cg
 mount -t cgroup2 none /cg
@@ -99,9 +128,14 @@ written_after=$(awk '{print $7}' /sys/block/sda/stat)
 echo "VM block sectors: read=$((read_after-read_before)) written=$((written_after-written_before))"
 test "$read_after" -gt "$read_before"
 test "$written_after" -gt "$written_before"
-"$V" swap-off "$M" "$D" "$ID" 16
+operate swap-off 16 '"state":"inactive"'
 "$V" status | grep '"activeSwaps":0'
-"$V" swap-remove "$M" "$D" "$ID" 16
+operate swap-remove 16 '"state":"absent"'
+if test -x /api; then
+    printf volume:status | /api | grep '"activeSwaps":0'
+    echo "PASS asynchronous center API and kernel swap"
+fi
+umount /jffs
 test ! -e "$M/gs7-plugins/gs7-swap/swap-v1"
 test "$(cat "$M/.gs7-volume-id")" = "$ID"
 umount "$M"
