@@ -68,3 +68,5 @@
 !/tests/service_boundary.py
 !/tests/check_services.py
 !/tests/test_service_boundary.py
+
+!/tests/device_fixtures.py

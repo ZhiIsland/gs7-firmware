@@ -40,6 +40,10 @@ if [[ -n ${GS7_VOLUME:-} ]]; then
       tar -C /tmp -cf - api fd-test
     ' >"$stage/probes.tar"
   api=(-v "$stage/probes.tar:/probes.tar:ro")
+  if [[ $mode == diskless && -f center/src/preferences.h ]]; then
+    python3 -B tests/device_fixtures.py center "$stage/plugins"
+    api+=(-v "$stage/plugins:/plugins:ro")
+  fi
 fi
 docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   -v "$1:/input.trx:ro" -e EXPECTED="$2" gs7-58624:audit sh -ec '
@@ -60,6 +64,11 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   mkdir -p root/bin root/dev root/proc root/sys root/tmp root/modules
   tar xf - -C root
   if test -f /probes.tar; then tar xf /probes.tar -C root api fd-test; chmod 500 root/api root/fd-test; fi
+  if test -d /plugins; then
+    mkdir root/plugins
+    cp /plugins/* root/plugins/
+    chmod 400 root/plugins/*
+  fi
   cc -std=c11 -Wall -Wextra -Werror -static -Os /probe.c -o root/page-test
   cc -std=c11 -Wall -Wextra -Werror -static -Os /ubi.c -o root/mkvol-test
   if test -f /ddns.tar.gz; then

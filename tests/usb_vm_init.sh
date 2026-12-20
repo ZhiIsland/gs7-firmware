@@ -47,6 +47,10 @@ if grep -qw gs7_mode=diskless /proc/cmdline; then
     test -x /api && test -f /client || exit 1
     test ! -e /jffs
     printf status | /api | grep -qF '"jffs":[-1,-1]'
+    if test -d /plugins; then
+        pref_error='{"ok":false,"error":"preferences_storage"}'
+        test "$(printf preferences:status | /api)" = "$pref_error"
+    fi
     restore_error='{"ok":false,"error":"settings_storage"}'
     test "$(printf 'settings:restore 11111 10101' | /api)" = "$restore_error"
     test ! -e /jffs
@@ -395,6 +399,43 @@ if test "$diskless" = yes; then
         check_settings ready
         test ! -e /tmp/mnt
     }
+    if test -d /plugins; then
+        home=/jffs/.gs7-center
+        pref_default='{"ok":true,"preferences":{"memcheck":{"unit":"MiB"},"uptime":{"format":"detailed"}}}'
+        pref_custom='{"ok":true,"preferences":{"memcheck":{"unit":"GiB"},"uptime":{"format":"compact"}}}'
+        check_preferences(){
+            test "$(printf preferences:status | /api)" = "$pref_custom"
+            test "$(stat -c '%s:%u:%a:%h' "$home/preferences")" = 4:0:600:1
+            test "$(cat "$home/preferences")" = 1GC
+            test ! -e "$home/.preferences.new"
+        }
+        check_plugin(){
+            printf status | /api | grep -qF "\"$1\":\"installed\",\"${1}Version\":\"$2\",\"${1}Rollback\":$3"
+            cmp "/plugins/$1-$2" "$home/$1.sh"
+        }
+        put_plugin(){
+            { printf '%s:%s\n' "$1" "$2"; cat "/plugins/$2-$3"; } | /api | grep -qF '"ok":true'
+        }
+        test "$(printf preferences:status | /api)" = "$pref_default"
+        test ! -e "$home/preferences"
+        printf 'preferences:set memcheck GiB' | /api | grep -qF '"unit":"GiB"'
+        test "$(printf 'preferences:set uptime compact' | /api)" = "$pref_custom"
+        test "$(printf 'preferences:restore MD GC' | /api)" = '{"ok":false,"error":"preferences_conflict"}'
+        check_preferences
+        for plugin in memcheck uptime; do
+            put_plugin install "$plugin" 1.0
+            check_plugin "$plugin" 1.0 0
+            # Change one byte without changing the request length.
+            { printf 'upgrade:%s\n!' "$plugin"; tail -c +2 "/plugins/$plugin-1.1"; } | /api | grep -qF '"ok":false'
+            check_plugin "$plugin" 1.0 0
+            put_plugin upgrade "$plugin" 1.1
+            check_plugin "$plugin" 1.1 1
+        done
+        printf '!' >>"$home/uptime.sh"
+        printf status | /api | grep -qF '"uptimeRepairVersion":"1.1"'
+        put_plugin repair uptime 1.1
+        check_plugin uptime 1.1 1
+    fi
     check_restore 10101 'settings:restore 11111 10101'
     test "$(printf 'settings:restore 11111 11111' | /api)" = '{"ok":false,"error":"settings_conflict"}'
     check_restore 10101 status
@@ -402,6 +443,25 @@ if test "$diskless" = yes; then
     mount -t ubifs ubi0:jffs /jffs
     check_restore 10101 status
     printf volume:devices | /api | grep -qF '"error":"volume_rejected"'
+    if test -d /plugins; then
+        check_preferences
+        check_plugin memcheck 1.1 1
+        check_plugin uptime 1.1 1
+        printf rollback:memcheck | /api | grep -qF '"ok":true'
+        check_plugin memcheck 1.0 0
+        check_plugin uptime 1.1 1
+        printf '!' >>"$home/memcheck.sh"
+        put_plugin repair memcheck 1.0
+        check_plugin memcheck 1.0 0
+        printf rollback:uptime | /api | grep -qF '"ok":true'
+        check_plugin uptime 1.0 0
+        for plugin in memcheck uptime; do
+            printf 'remove:%s' "$plugin" | /api | grep -qF '"ok":true'
+            test ! -e "$home/$plugin.sh"
+        done
+        check_preferences
+        echo "PASS diskless plugins: install, reject damaged upgrade, update, repair, remount, rollback and remove"
+    fi
     # The storage switch must not lock the user out of restoring it.
     check_restore 11111 'settings:restore 10101 11111'
     umount /jffs
@@ -414,10 +474,21 @@ if test "$diskless" = yes; then
     printf off:storage | /api | grep -qF '{"ok":false}'
     printf status | /api | grep -qF '"storage":1'
     check_settings ready
+    if test -d /plugins; then
+        test "$(printf 'preferences:restore GC MD' | /api)" = "$pref_error"
+        check_preferences
+    fi
     echo "PASS diskless read-only flash, failed write left storage enabled"
     umount /jffs
     mount -t ubifs ubi0:jffs /jffs
     check_restore 11111 status
+    if test -d /plugins; then
+        check_preferences
+        test "$(printf 'preferences:restore GC MD' | /api)" = "$pref_default"
+        test "$(printf preferences:status | /api)" = "$pref_default"
+        test "$(cat "$home/preferences")" = 1MD
+        echo "PASS diskless plugin preferences: conflict, remount, read-only preservation and restore"
+    fi
     capacity_snapshot remounted
     echo "PASS settings restore: diskless UBIFS, conflict, disabled storage, remount, read-only and DDNS preservation"
     absent_disk_requests settings-only

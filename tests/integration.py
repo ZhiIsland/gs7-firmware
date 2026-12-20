@@ -1,5 +1,6 @@
 """Check the pinned UI integration on a synthetic tree without redistributing vendor files."""
 import pathlib, subprocess, tempfile
+from device_fixtures import payloads
 
 root = pathlib.Path(__file__).resolve().parents[1]
 center = root / 'center'
@@ -19,10 +20,19 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'gs7_center.cgi' in html and 'apply.cgi' not in html
     for token in ("runDiagnostic(signal,idType='memcheck')", "runDiagnostic(signal,'uptime')",
                   "'start:'+idType", "'poll:'+idType+':'+id", "'cancel:'+idType+':'+id",
-                  'memcheckAsync', 'uptimeAsync', 'diagnosticCancel', 'uptime-1.0.tar.gz',
+                  'memcheckAsync', 'uptimeAsync', 'diagnosticCancel',
                   'function trafficRates(', 'function mountSpeed(', 'speedStartGS',
                   '/images/New_ui/GT-bg_header_18.png', 'planResultGS', "postCenter('schedule:'"):
         assert token in html, token
+    if (center/'src/preferences.h').exists():
+        for token in ("'uptime-'+target+'.tar.gz'", "uptimeArchive(target)", "pluginPreferences",
+                      "preferencesOpenGS", "postCenter('preferences:'+command"):
+            assert token in html, token
+        for header in ('preferences.h', 'boot_check.h'):
+            assert '/src/' + header in (center/'src/native.sh').read_text()
+        payloads(center, html)
+    else:
+        assert 'uptime-1.0.tar.gz' in html
     assert '/*SPEED*/' not in html and '/*TRAFFIC*/' not in html
     for header in ('traffic.h', 'schedule.h'):
         assert '/src/' + header in (center/'src/native.sh').read_text()
