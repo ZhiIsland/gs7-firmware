@@ -74,3 +74,5 @@ GS7_VOLUME=gs7-58624-p1-01 GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_
 ```
 
 核对当前提交锁定的中心与镜像记录相同。来宾机没有网卡，临时 curl 替身只接受固定地址、参数和降权身份，输出已核验的发布包。此替身只存在于虚拟机。确认日志分别包含 `PASS P6-08 direct install`、`PASS P6-08 updated configuration` 和 `GS7_VM_PASS`。若看到旧样本跳过直装，不能用来证明新版通过。该检查不覆盖设备联网、原厂 HTTPS 认证或真实 DNS。
+
+测试带有选盘功能的样本时，还需确认出现 `PASS manual USB picker`。未标记和只读的虚拟盘均应得到空列表。可写且具备登记标识时，测试检查身份字段和已领取的结果不能再次读取。未设置基线卷时只测命令行，不覆盖网页任务。
