@@ -4,11 +4,13 @@ import re
 import sys
 import tempfile
 
+from kernel_delivery import compare_kernels, unpack
 from module_sections import compare_modules
 from compare_builds import digest, header, inspect, tool, filesystem_diff
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from check_recovery import LOCAL_BUILDS, TRX
+from classify_baselines import module_order
 
 # GS7 branch in uboot-mtk/include/configs/mt7988.h
 LIMIT = 570 * 124 * 1024
@@ -65,6 +67,9 @@ def layout(path):
             raise ValueError('unexpected FIT references')
         fields['fit_addresses'] = tool('fdtget', '-t', 'x', image,
                                        '/images/kernel-1', 'load', '/images/kernel-1', 'entry')
+        kernel = Path(tmp) / 'kernel.lzma'
+        tool('dumpimage', '-T', 'flat_dt', '-p', '0', '-o', kernel, image)
+        raw = unpack(kernel.read_bytes())
         root = Path(tmp) / 'root.sqfs'
         tool('dumpimage', '-T', 'flat_dt', '-p', '2', '-o', root, image)
 
@@ -72,27 +77,31 @@ def layout(path):
             return tool('unsquashfs', '-cat', root, 'lib/modules/5.4.281/' + name)
 
         deps = dependencies(read('modules.dep'))
+        if any(module_order(deps).values()):
+            raise ValueError('incomplete or incorrectly ordered module prerequisites')
         modules = {}
         for module in ('cfg80211.ko', 'dupvif.ko', 'extra/bled.ko'):
             modules[module] = read(module)
             tags = re.findall(rb'vermagic=([^\0]+)', modules[module])
             if tags != [b'5.4.281 SMP mod_unload aarch64']:
                 raise ValueError('unexpected module version')
-    return deps, modules, (tuple(fields[k] for k in ('load', 'entry', 'os', 'arch', 'type',
-                                     'compression', 'name_sha256', 'fit_addresses')), digest(tail))
+    keys = ('load', 'entry', 'os', 'arch', 'type', 'compression', 'name_sha256', 'fit_addresses')
+    return deps, modules, raw, (tuple(fields[k] for k in keys), digest(tail))
 
 
 def main(paths):
     files = identify(paths)
     stock = files[TRX.digest]
-    stock_deps, stock_modules, reference = layout(stock)
+    stock_deps, stock_modules, stock_kernel, reference = layout(stock)
+    print('58624 kernel SHA-256', digest(stock_kernel))
     official, original = inspect(stock)
     print('58624', 'bytes', official['bytes'], 'remaining', LIMIT - official['bytes'])
     for sha, label in SAMPLES.items():
         path = files[sha]
         record, tree = inspect(path)
         parts = record['components']
-        deps, modules, metadata = layout(path)
+        deps, modules, kernel, metadata = layout(path)
+        print(label, 'kernel SHA-256', digest(kernel), compare_kernels(stock_kernel, kernel))
         for module, data in modules.items():
             print(module, compare_modules(stock_modules[module], data))
         changes = order_changes(stock_deps, deps)

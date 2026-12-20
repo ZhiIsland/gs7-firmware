@@ -476,3 +476,31 @@ docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
 | bled | 编译器注释与构建标识 |
 
 本项只检查上述文件，未加载模块或验证整个内核。模块依赖排列的 9 项差异仍在，未据此更改加载顺序。无盘冷启动、双频无线、网口、设备指示灯和 USB 网卡仍需实机核对。CI 使用合成样本验证代码字节、符号、偏移、非预期路径变化及截断文件会被拒绝。
+
+### P1-03 解压内核与启动依赖
+
+**四版样本保留同一份本地 GPL 内核，无法据此认定与官网固件运行行为一致。** 使用上方复核命令，按已知文件摘要确认五份输入，逐个读取 FIT 第一个组件，限制 LZMA 解压长度，核对结束标志和对齐填充，全程不执行镜像内程序。
+
+| 58624 来源 | 解压字节数 | 解压后的 SHA-256 |
+|---|---:|---|
+| 官网原厂 | 10,237,960 | `96a5b06c629101d96652ac70eb3c2a44a63bf9830bd2b4c8e3d05d4226ebab1a` |
+| 1aace1b 四版，各自复核 | 10,237,960 | `df34478f2dbf1d6a0fb630307fef20ac3d0508b46a274f1ad84299d9dcae7b10` |
+
+- 五份 ARM64 Image 的前 64 字节相同，头部声明加载偏移 524,288 字节、有效镜像空间 10,567,680 字节、标志值 10。版本字符串均标识 Linux 5.4.281。
+- 嵌入的未压缩 newc 早期归档均包含 `dev`、`dev/console`、`root` 和结束标记。仅忽略前三项的修改时间后，该归档位置及记录字节一致。这里没有用户启动脚本，后续仍依赖实际根文件系统与 rc。
+- 官网原厂和每一版本地内核在相同偏移上有 8,039,767 个字节不同，包含上面三项时间差异。重新链接造成的布局变化会影响大量偏移，这个数不能换算成功能差异比例。此前[两份本地构建之间的时间字段结论](baseline-differences.md)不适用于这组原厂对照。
+- 对五份 `modules.dep` 分别按每行从右到左、初始无预加载模块的方式检查 155 个模块。未发现缺项、重复依赖、遗漏的前置依赖或前置依赖排在使用方之后。九项排列变化仍在，未验证真实驱动探测、加载时序或热插拔。
+
+另按本批构建记录单独核对已存在的 P1-01 只读基线卷。基线 TRX 的 SHA-256 为 `4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293`，压缩内核 SHA-256 为 `ff4621f159c13961765ef949ba7ebc11beb2cf1a3821ba135304bb97f4954e1a`，与四版 FIT 中的内核相同。该卷的内核配置启用交换空间和 UBIFS，SCSI 磁盘、USB 存储、UAS、ext4 为模块。尚未在此内核上实测无盘冷启动、交换空间或无线网络。
+
+```sh
+docker volume inspect gs7-58624-p1-01 >/dev/null &&
+docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
+  -v gs7-58624-p1-01:/work:ro -w /work/src/asuswrt/release/src-mtk-7988_7990 \
+  gs7-58624:audit sh -ec '
+    sha256sum image/GS7.trx router/aarch64-musl/zImage.img
+    grep -E "CONFIG_(SWAP|EXT4_FS|UBIFS_FS|USB_STORAGE|USB_UAS|BLK_DEV_SD|GS7)=" linux/linux-5.4.x/.config
+  '
+```
+
+CI 使用合成样本检查内核长度、截断、尾部填充、头部、版本、归档项目和时间差异。上述五份真实文件的比较在本地执行，CI 不接收厂商镜像。

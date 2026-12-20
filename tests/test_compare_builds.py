@@ -1,6 +1,7 @@
 """Synthetic comparator tests. No Docker, vendor data, or external services needed."""
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import struct
@@ -10,6 +11,7 @@ import zlib
 
 import compare_builds as compare
 import check_delivery as delivery
+from kernel_delivery import compare_kernels, unpack
 from module_sections import compare_modules
 
 
@@ -78,6 +80,48 @@ class ComparisonTests(unittest.TestCase):
             self.assertNotIn('changed-data', json.dumps(actual))
             self.assertTrue(all(row['count'] == 0 for row in
                                 compare.filesystem_diff(before, before).values()))
+
+
+def kernel_fixture(mtime=1):
+    data = bytearray(64)
+    data[56:60] = b'ARM\x64'
+    data.extend(b'Linux version 5.4.281 test\x00\x00')
+    for name in (b'dev', b'dev/console', b'root', b'TRAILER!!!'):
+        fields = [0] * 13
+        fields[5] = 0 if name == b'TRAILER!!!' else mtime
+        fields[11] = len(name) + 1
+        data.extend(b'070701' + b''.join(b'%08X' % val for val in fields) + name + b'\x00')
+        data.extend(bytes(-len(data) % 4))
+    return bytes(data)
+
+
+class KernelTests(unittest.TestCase):
+    def test_raw_differences_and_archive_timestamps(self):
+        before, after = kernel_fixture(), kernel_fixture(2)
+        comparison = compare_kernels(before, after)
+        self.assertEqual(comparison['newc_time_changes'], 3)
+        self.assertEqual(comparison['different_bytes_same_offset'], 3)
+        changed = after.replace(b'test', b'best')
+        self.assertEqual(compare_kernels(before, changed)['different_bytes_same_offset'], 4)
+
+    def test_header_archive_and_release(self):
+        raw = kernel_fixture()
+        for altered in (raw[:8] + b'1' + raw[9:], raw[:-1], raw.replace(b'281', b'282'),
+                        raw.replace(b'dev/console', b'dev/other00'),
+                        raw.replace(b'07070100', b'07070101')):
+            with self.assertRaises(ValueError):
+                compare_kernels(raw, altered)
+
+    def test_stream_bounds_and_padding(self):
+        raw = kernel_fixture()
+        stream = lzma.compress(raw, format=lzma.FORMAT_ALONE)
+        padded = stream + b'\xff' * (-len(stream) % 64)
+        self.assertEqual(unpack(padded, len(raw)), raw)
+        for data, length in ((stream[:-2], len(raw)), (padded, len(raw) - 1),
+                             (padded, len(raw) + 1), (padded + bytes(64), len(raw)),
+                             (padded + b'\xff' * 64, len(raw))):
+            with self.assertRaises(ValueError):
+                unpack(data, length)
 
 
 def module_fixture(code=b'abcd', symbol=b'example', addend=0, prefix=b'/repo/'):
