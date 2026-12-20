@@ -131,7 +131,38 @@ def compare(before, after):
     return f'{"metric":22} {"before":>12} {"after":>12} {"after-before":>12}\n' + '\n'.join(rows)
 
 
-def series(paths, other=()):
+def plain_report(groups, count, codes):
+    rounds = len(groups[0])
+    rows = [f'局域网测试 · 每组 {rounds} 轮，每轮 {count} 次',
+            '取各轮结果的中位数。' + ('左边为变更前，右边为变更后。' if len(groups) == 2 else '只有变更前的记录，尚未对比。')]
+    if any(hits != codes[0] for hits in codes):
+        rows.append('各轮后台响应情况不同，请核对返回内容类别和失败次数后再比较。')
+    if any(int(code) >= 400 for hits in codes for code in hits):
+        rows.append('后台返回过错误，响应时间也包含错误请求。')
+    labels = ('网络丢包率', '通常的网络延迟', '较慢时的网络延迟', '网络延迟波动',
+              '后台连接失败率', '通常的后台响应时间', '较慢时的后台响应时间',
+              '发往测试机的速度', '从测试机接收的速度')
+    for key, label in zip(METRICS, labels):
+        speed = key.endswith('_mbps')
+        if speed and not groups[0][0]['profile']['iperf3']:
+            continue
+        unit = ' Mbps' if speed else '%' if key.endswith('_pct') else ' 毫秒'
+        cells = []
+        for group in groups:
+            values = [r['metrics'][key] for r in group]
+            if None in values:
+                cells.append('数据不足')
+            else:
+                cells.append(f'{statistics.median(values):.2f}{unit}')
+        rows.append(label + '　' + ' → '.join(cells))
+    if not groups[0][0]['profile']['iperf3']:
+        rows.append('没有测量局域网传输速度。')
+    rows.extend(['“较慢时”取每轮第 95 百分位。延迟、波动和失败率越低越好。',
+                 '后台响应只计到收到响应头，不含网页加载。这些结果不能证明宽带提速。'])
+    return '\n'.join(rows)
+
+
+def series(paths, other=(), *, plain=False):
     """Compare distributions of per-round measurements, never pool percentiles."""
     if len(paths) < 3 or (other and len(other) != len(paths)):
         raise ValueError('need at least three rounds in each matched group')
@@ -163,6 +194,8 @@ def series(paths, other=()):
         if any((metrics[key] is not None) != profile['iperf3'] for key in METRICS[-2:]):
             raise ValueError('inconsistent throughput')
         codes.append(hits)
+    if plain:
+        return plain_report([reports[:len(paths)], reports[len(paths):]] if other else [reports], count, codes)
     rows = [f'{len(paths)} rounds, {count} samples per round, median [min, max]']
     if any(hits != codes[0] for hits in codes):
         rows.append('WARNING: HTTP responses differ by round. Inspect status counts before comparing.')
@@ -433,6 +466,13 @@ def self_test():
         summary = series(group[:3], group[3:])
         assert '3.0000 [1.0000, 9.0000]' in summary and '7.0000 [5.0000, 8.0000]' in summary
         assert next(line for line in summary.splitlines() if line.startswith('ping_jitter')).endswith('4.0000')
+        plain = series(group[:3], group[3:], plain=True)
+        assert '3.00 毫秒 → 7.00 毫秒' in plain and '没有测量' in plain
+        assert '尚未对比' in series(group[:3], plain=True)
+        sample['profile']['iperf3'] = True
+        sample['metrics'].update(tcp_to_peer_mbps=980, tcp_from_peer_mbps=850)
+        speeds = plain_report([[sample] * 3], 3, [sample['http_codes']] * 3)
+        assert '980.00 Mbps' in speeds and '850.00 Mbps' in speeds and '没有测量' not in speeds
         assert 'n/a (0/3)' in series(group[:3])
         for left, right in [(group[:2], []), (group[:3], group[:3]), (group[:3], group[3:5])]:
             try:
@@ -444,6 +484,8 @@ def self_test():
         changed['http_codes'] = {'500': 3}
         changed['metrics']['ping_jitter_ms'] = None
         group[-1].write_text(json.dumps(changed))
+        plain = series(group[:3], group[3:], plain=True)
+        assert '数据不足' in plain and '返回过错误' in plain and '情况不同' in plain
         partial = series(group[:3], group[3:])
         assert 'n/a (2/3)' in partial and 'HTTP errors' in partial and 'responses differ' in partial
         changed['http_codes'] = {'500': 1}
@@ -490,6 +532,7 @@ def main():
     diff.add_argument('before', type=Path)
     diff.add_argument('after', type=Path)
     batch = cmds.add_parser('series', help='summarize at least three rounds and optionally compare equal groups')
+    batch.add_argument('--plain', action='store_true', help='show a short Chinese report')
     batch.add_argument('--before', nargs='+', type=Path, required=True)
     batch.add_argument('--after', nargs='+', type=Path, default=[])
     args = cli.parse_args()
@@ -520,7 +563,7 @@ def main():
             save(args.output, result)
             print(json.dumps(result, allow_nan=False))
         elif args.action == 'series':
-            print(series(args.before, args.after))
+            print(series(args.before, args.after, plain=args.plain))
         elif args.action == 'compare':
             print(compare(json.loads(args.before.read_bytes()), json.loads(args.after.read_bytes())))
         else:
