@@ -46,3 +46,9 @@
 !/tools/compact_rootfs.py
 !/tests/compact_rootfs.sh
 !/tests/router_benchmark.py
+
+!/tests/usb_vm.sh
+!/tests/usb_vm_init.sh
+!/tests/usb_vm_pages.c
+!/tests/usb_vm.Dockerfile
+!/tests/usb_vm_ubi.c

@@ -13,7 +13,9 @@ jobs:
           persist-credentials: false
       - name: Check build entry points
         run: |
-          for f in build.sh baseline/prepare.sh center/src/native.sh tests/stock_memory.sh tests/stock_ddns.sh tests/compact_rootfs.sh; do bash -n "$f"; done
+          for f in build.sh baseline/prepare.sh center/src/native.sh tests/stock_memory.sh tests/stock_ddns.sh tests/compact_rootfs.sh tests/usb_vm.sh; do bash -n "$f"; done
+          sh -n tests/usb_vm_init.sh
+          cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tests/usb_vm_pages.c tests/usb_vm_ubi.c
       - name: Check pinned integration without vendor files
         run: python3 tests/integration.py
       - name: Check image comparison on synthetic fixtures

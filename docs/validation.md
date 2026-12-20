@@ -104,3 +104,28 @@ Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 
 - 比上一版增加 `usr/sbin/gs7-volume`，更新管理页、httpd 和专用 DDNS-Go 工具。没有删除文件。两种布局之间内核、设备树及尾部一致。紧凑布局回读核对 3,160 条路径，两个独立镜像的文件内容、类型、权限、属主无差异，九处仅修改时间变化。缩小 160,136 字节，未证明运行速度变化。
 - [中心 CI](https://github.com/ZhiIsland/gs7-center/actions/runs/50576324767) 与[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50576323657)通过。用标准版导出页面验证模拟 HTTPS 表单和启停状态，另经隔离传输检查内存诊断。断网 ARM64 容器运行原版 Linux 客户端并向本地模拟服务发送两家服务商的新增和修改请求，确认状态分类和时间。已用原厂动态库验证临时目录安装、只读复核与移除。
 - USB 目录和交换文件在容器模拟卷中测试，交换系统调用使用替身。未接入物理 U 盘，未启用真实交换区。没有实机刷写、设备启动、原厂登录链、真实 DNS 传播、转发性能或恢复演练证据。见[验收表](acceptance.md)。
+
+## P6-06、P7-09 在 ARM64 虚拟机验证存储和停止顺序
+
+上次中心 480ed6f 在虚拟机中偶发停止后立即清除配置返回 busy。监管进程当时已经结束客户端，但在发送停止确认之后才随进程退出释放共享锁。[中心 65e5cbf](https://github.com/ZhiIsland/gs7-center/commit/65e5cbf) 改为先回收客户端、解锁、关闭控制监听，再确认停止。[固件 2015159](https://github.com/ZhiIsland/gs7-firmware/commit/2015159) 使用相同的 58624 基线。该问题与压缩布局无关。
+
+在本地 ARM64 Docker 环境中准备好构建用的 `gs7-58624:audit` 镜像。首次构建测试环境需要下载 Alpine 软件包，测试过程禁网。仅使用可信的本地构建及单独记录的 SHA-256。省略 GS7_DDNS_ARCHIVE 时跳过客户端部分。
+
+```sh
+docker build -t gs7-usb-check:arm64 - < tests/usb_vm.Dockerfile
+GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz \
+  bash tests/usb_vm.sh /absolute/path/sample.trx "$EXPECTED_SHA256"
+```
+
+脚本从已核对的 TRX 提取两个工具及运行库，使用 QEMU 虚拟机内的临时 MTD、UBIFS 和 USB 存储。无需特权容器，不透传物理磁盘。成功时显示 GS7_VM_PASS。CI 只检查脚本和辅助程序语法。
+
+- DDNS-Go 使用已固定摘要的上游程序、虚构令牌和无效域名。检查安装、配置、卸载并重新挂载 UBIFS 后复核，连续三轮启动、检查无 TCP 监听、拒绝运行中删除、停止后立即清除，最后移除程序。
+- USB 目录测试覆盖只读卷、错误卷标识、非空保护、卸载和失去设备。交换文件为 16 MiB，验证活动时拒绝删除，核对换页计数、块设备读写和 4 MiB 数据内容。先停用并删除交换文件，再模拟设备离线。
+- 来宾使用 Alpine Linux 6.12 和虚拟硬件，未引导 GS7 的 5.4 内核，未验证实机闪存、真实 DNS、断电、恢复或网络性能。不能据此推断交换区使用时可以拔盘。
+
+两版在独立暂存目录并行打包，各约 78 秒。分别解包后对照 3,160 条路径，内容、链接、类型、权限、属主、秒级修改时间均一致。紧凑版减少 160,128 字节。两版均通过上述虚拟机测试，各自读入和写出 1,024 页，虚拟盘各读写 8,192 个扇区，回读数据一致。六轮停止后立即清除全部成功。[中心检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50577393196)和[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50577392472)通过。
+
+| 布局 | 字节 | 离线样本 SHA-256 |
+|---|---:|---|
+| standard | 67,873,344 | `30e6e8e4fe7744e3890ee0f99674bec87691b174cc2a4b655aa470c9ddda6754` |
+| compact | 67,713,216 | `239614a06888eed6f0878a2eeb574a78b3255571f9ff550d6f7dea8e5c386537` |

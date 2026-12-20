@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Extract only the verified GS7 volume and DDNS helpers and runtime. No host devices,
+# writable host mounts, network, extra capabilities or host swap changes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 2 && -f $1 && ! -L $1 && $2 =~ ^[a-f0-9]{64}$ ]] || {
+ echo "Usage: $0 /absolute/path/to/trusted-local.trx expected-sha256" >&2; exit 2;
+}
+[[ "$1" == /* && "$1" != *:* ]]
+client=()
+if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
+  [[ -f $GS7_DDNS_ARCHIVE && ! -L $GS7_DDNS_ARCHIVE && $GS7_DDNS_ARCHIVE == /* && $GS7_DDNS_ARCHIVE != *:* ]]
+  client=(-v "$GS7_DDNS_ARCHIVE:/ddns.tar.gz:ro")
+fi
+opts=(--rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64)
+docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
+  -v "$1:/input.trx:ro" -e EXPECTED="$2" gs7-58624:audit sh -ec '
+  cd /tmp
+  echo "$EXPECTED  /input.trx" | sha256sum -c - >&2
+  tail -c +65 /input.trx > body
+  test "$(fdtget -l body /images | tail -1)" = rootfs-1
+  dumpimage -T flat_dt -p 2 -o root.sqfs body >/dev/null
+  unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 >/dev/null
+  cd squashfs-root
+  sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install >&2
+  tar cf - lib usr
+' | docker run -i "${opts[@]}" --memory 1g --cpus 2 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
+  "${client[@]}" -v "$PWD/tests/usb_vm_pages.c:/probe.c:ro" -v "$PWD/tests/usb_vm_ubi.c:/ubi.c:ro" \
+  -v "$PWD/tests/usb_vm_init.sh:/guest-init:ro" gs7-usb-check:arm64 sh -ec '
+  set -o pipefail
+  cd /tmp
+  mkdir -p root/bin root/dev root/proc root/sys root/tmp root/modules
+  tar xf - -C root
+  cc -std=c11 -Wall -Wextra -Werror -static -Os /probe.c -o root/page-test
+  cc -std=c11 -Wall -Wextra -Werror -static -Os /ubi.c -o root/mkvol-test
+  if test -f /ddns.tar.gz; then
+    echo "98ab717c0519096f98dbca59f423092e038e4ced5d284d086438437c3b3a3173  /ddns.tar.gz" | sha256sum -c -
+    tar xOzf /ddns.tar.gz ddns-go >root/client
+    echo "0ca6d53041c715a2af858cd448b4f77a08e2e210bfdb44f7807253f27dc1861b  root/client" | sha256sum -c -
+  fi
+  cp /bin/busybox.static root/bin/busybox
+  ln -s busybox root/bin/sh
+  cp /guest-init root/init
+  chmod 755 root/init
+  kver=$(basename /lib/modules/*-lts)
+  for m in xhci_pci usb_storage sd_mod ext4 mtdram zstd ubifs; do
+    modprobe -S "$kver" --show-depends "$m"
+  done >deps
+  awk "\$1==\"insmod\"&&!seen[\$2]++{print \$2}" deps | while read -r file; do
+    base=$(basename "$file" .zst)
+    case "$file" in
+      *.ko.gz) base=${base%.gz}; gzip -dc "$file" >"root/modules/$base" ;;
+      *.ko.zst) zstdcat "$file" >"root/modules/$base" ;;
+      *.ko) cp "$file" "root/modules/$base" ;;
+      *) exit 1 ;;
+    esac
+    echo "/modules/$base" >>root/load
+  done
+  (cd root; find . | cpio -o -H newc >/tmp/initrd)
+  truncate -s 160M usb.img
+  mkfs.ext4 -q -b 4096 -F usb.img
+  timeout 120 qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m 384M \
+    -nodefaults -nographic -monitor none -serial stdio -no-reboot -nic none \
+    -kernel /boot/vmlinuz-lts -initrd initrd -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1" \
+    -device qemu-xhci,id=xhci -drive file=usb.img,format=raw,if=none,id=stick \
+    -device usb-storage,bus=xhci.0,drive=stick | tee result
+  grep -q "^GS7_VM_PASS" result
+'
