@@ -34,23 +34,35 @@ mount -t ubifs ubi0:jffs /jffs
 if test -f /client; then
     ctl=/usr/sbin/gs7-ddns-install
     if test -x /api; then
-        result=$(printf ddns:begin | /api)
-        job=$(echo "$result" | sed -n 's/.*"jobId":"\([a-f0-9]*\)".*/\1/p')
-        test "${#job}" = 32
-        i=0
-        while test "$i" -lt 84; do
-            { printf 'ddns:chunk %s %s\n' "$job" "$((i*131072))"
-              dd if=/client bs=131072 skip="$i" count=1 2>/dev/null
-            } | /api | grep -q '"state":"receiving"'
-            i=$((i+1))
-        done
-        printf 'ddns:commit %s' "$job" | /api | grep -q '"state":"running"'
-        for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            sleep 1
-            result=$(printf 'ddns:poll %s' "$job" | /api)
-            case "$result" in *installed*) break;; esac
-        done
-        echo "$result" | grep '"state":"installed"'
+        upload_client(){
+            result=$(printf 'ddns:%s' "$1" | /api)
+            job=$(echo "$result" | sed -n 's/.*"jobId":"\([a-f0-9]*\)".*/\1/p')
+            test "${#job}" = 32
+            i=0
+            while test "$i" -lt 84; do
+                { printf 'ddns:chunk %s %s\n' "$job" "$((i*131072))"
+                  if test "$i" = 0 && test "${4:-}" = damaged; then
+                      # Replace the ELF magic byte without changing the size.
+                      printf X
+                      dd if=/client bs=131072 count=1 2>/dev/null | tail -c +2
+                  else
+                      dd if=/client bs=131072 skip="$i" count=1 2>/dev/null
+                  fi
+                } | /api | grep -q '"state":"receiving"'
+                i=$((i+1))
+            done
+            if test "$2" = commit-usb; then
+                # Even a complete transfer may not change destination.
+                printf 'ddns:commit %s' "$job" | /api | grep -qF '"ok":false'
+            fi
+            printf 'ddns:%s %s' "$2" "$job" | /api | grep -qF '"state":"running"'
+            for attempt in $(seq 1 100); do
+                result=$(printf 'ddns:poll %s' "$job" | /api)
+                case "$result" in *'"state":"running"'*) sleep .2 ;; *) break ;; esac
+            done
+            echo "$result" | grep -F "\"state\":\"$3\""
+        }
+        upload_client begin commit installed
         echo 'PASS DDNS upload via 84 handler requests to UBIFS'
     else
         "$ctl" install </client
@@ -266,6 +278,49 @@ if test "$ddns_usb" = yes; then
         test "$(sha256sum "$internal/service.json")" = "$config_digest"
         test -z "$(find "$M" -name service.json)"
     }
+    # Check the extracted worker separately from the optional SDK bridge.
+    # A legacy worker explicitly reports an unknown verb. An unexpected
+    # rejection from a current bridge must fail the test, never skip it.
+    rc=0
+    probe=$("$V" ddns-import "$M" "$D" "$ID" ddns-go </dev/null) || rc=$?
+    case "$rc:$probe" in
+        '1:{"ok":false,"error":"denied"}') offline=yes ;;
+        '2:{"ok":false,"error":"usage"}') offline=no ;;
+        *) echo 'Unexpected USB upload probe response'; exit 1 ;;
+    esac
+    if test "$offline" = yes && test -x /api; then
+        test -z "$(ls -A "$internal")"
+        operate prepare ddns-go '"state":"ready"'
+        test -z "$(ls -A "$external")"
+        # With no network or curl fixture, reject a full-length corrupt
+        # first upload before any valid file exists on the disk.
+        upload_client "begin-usb fixture $D $ID" commit-usb failed damaged
+        test -z "$(ls -A "$external")"
+        test -z "$(ls -A "$internal")"
+        test "$(stat -c %s /tmp/.gs7-center-jobs/ddns-package)" -lt 4096
+        for expected in installed failed; do
+            upload_client "begin-usb fixture $D $ID" commit-usb "$expected"
+            printf 'ddns:commit-usb %s' "$job" | /api | grep -qF '"ok":false'
+            test "$(stat -c %s /tmp/.gs7-center-jobs/ddns-package)" -lt 4096
+            test -z "$(ls -A "$internal")"
+            test "$(ls -A "$external")" = client
+            test "$(stat -c '%u:%a:%h' "$external/client")" = 0:500:1
+            if test "$expected" = installed; then
+                installed_inode=$(stat -c %i "$external/client")
+            else
+                test "$(stat -c %i "$external/client")" = "$installed_inode"
+            fi
+            operate ddns-check ddns-go '"state":"verified"'
+            "$ctl" status | grep '"state":"stopped"'
+        done
+        operate ddns-remove ddns-go '"state":"absent"'
+        test -z "$(ls -A "$external")"
+        operate remove-empty ddns-go '"state":"absent"'
+        test ! -e "$external"
+        echo 'PASS P6-08 offline 84-chunk USB upload, damaged input rejected, device verification, no internal client, no overwrite and cleanup'
+    else
+        echo 'SKIP offline USB upload: legacy CLI or no SDK bridge'
+    fi
     # Probe with no destination directory. Older CLIs reject the verb.
     direct=no
     rc=0
