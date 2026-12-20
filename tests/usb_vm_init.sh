@@ -179,6 +179,53 @@ if test -f /client; then
         test "$(ls -1 "/proc/$supervisor/fd" | wc -l)" = "$handles"
         echo "PASS direct DDNS status $1: 64 SDK queries, helper absent, stable client and supervisor descriptor count"
     )
+    # Inject client exits only inside this no-network QEMU guest. No real
+    # storage is passed through. After unmount only the sealed image remains.
+    bounded_restart() (
+        set -eu
+        grep -qw gs7_usb_fixture=1 /proc/cmdline
+        settings=/jffs/.gs7-center/ddns-go/service.json
+        original=$(sha256sum "$settings")
+        owner=
+        for attempt in 1 2 3; do
+            target=$(awk 'BEGIN{
+                for(i=1;i<ARGC;i++){
+                    file=ARGV[i]
+                    while((getline < file)>0)
+                        if($1=="Uid:" && $2==48731 && $3==48731){
+                            split(file,path,"/");print path[3];n++
+                        }
+                    close(file)
+                }
+                exit (n!=1)
+            }' /proc/[0-9]*/status)
+            test "$target" -gt 1
+            parent=$(awk '$1=="PPid:"{print $2}' "/proc/$target/status")
+            test "$parent" -gt 1
+            test "$(readlink "/proc/$parent/exe")" = "$ctl"
+            if test -z "$owner"; then
+                owner=$parent
+                handles=$(ls -1 "/proc/$owner/fd" | wc -l)
+                test "$handles" -gt 0
+            fi
+            test "$parent" = "$owner"
+            test "$(ls -1 "/proc/$owner/fd" | wc -l)" = "$handles"
+            grep -q '^NoNewPrivs:.*1' "/proc/$target/status"
+            "$ctl" status | grep -q '"state":"running"'
+            if test "$1" = usb-unmounted; then
+                test ! -e "$internal/client"
+                test ! -e "$external/client"
+            fi
+            kill -KILL "$target"
+            sleep 1
+            test ! -e "/proc/$target"
+        done
+        sleep 1
+        client_memory stopped
+        check_settings ready
+        test "$(sha256sum "$settings")" = "$original"
+        echo "PASS bounded restart $1: two replacements, stable supervisor handles, stopped after third exit, settings preserved"
+    )
     # Only the test client runs as 48731 in this isolated guest. Read the
     # process high-water mark, not VmPeak (virtual address space).
     client_memory(){
@@ -289,6 +336,11 @@ CONFIG
         awk '$4=="0A"{exit 1}' /proc/net/tcp /proc/net/tcp6
         if response=$("$ctl" remove); then exit 1; fi
         echo "$response" | grep '"error":"busy"'
+        if test "$round" = 2; then
+            bounded_restart internal
+            "$ctl" start
+            "$ctl" status | grep -q '"state":"running"'
+        fi
         # Check stopped settings after the direct-status round. Rounds 2
         # and 3 still clear immediately, with no delay or lock retry.
         "$ctl" stop
@@ -697,10 +749,21 @@ MOCK
     umount "$M"
     "$ctl" status | grep '"state":"running"'
     check_direct_status usb-unmounted
+    bounded_restart usb-unmounted
+    # Exercise an explicit stop of a live external instance too. An
+    # idempotent stop after exhausting the restart limit is insufficient.
+    reject_volume ddns-start "$ID"
+    mount -t ext4 -o nodev,nosuid /dev/sda "$M"
+    check_separation
+    ddns_volume ddns-start running_usb
+    awk 'END{exit NR!=1}' /proc/swaps
+    umount "$M"
+    "$ctl" status | grep -q '"state":"running"'
     "$ctl" stop
     client_memory stopped
     test ! -e "$internal/client"
     check_settings ready
+    echo 'PASS manual restart and stop after USB remount and clean unmount'
     if test "$direct" = yes; then
         sed 's/example\.invalid/offline.invalid/' "$internal/service.json" | "$ctl" configure
         updated=$(sha256sum "$internal/service.json")
