@@ -25,7 +25,7 @@ python3 tests/integration.py
 
 ## 持续集成
 
-GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。常规检查不下载厂商固件。单独更新中心指针只执行常规检查。main 更新基线构建脚本、Dockerfile 或集成脚本时，会自动启动[整机验证](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/baseline.yml)，也可手动触发。临时运行器从公开源重新下载并校验输入，记录两仓提交和镜像摘要。任务不访问设备，不缓存厂商源码，不发布固件。
+GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。常规检查不下载厂商固件。单独更新中心指针只执行常规检查。main 更新基线构建脚本、Dockerfile 或集成脚本时，会自动启动[整机验证](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/baseline.yml)，也可手动触发。临时运行器从公开源重新下载并校验输入，记录两仓提交和镜像摘要。整机验证的基线步骤每分钟报告耗时、日志字节数及增量和可用磁盘空间。增量为零只表示暂时没有新的日志输出。编译日志正文仅留在临时运行器。任务不访问设备，不缓存厂商源码，不发布固件。
 
 ## 隔离复现
 
@@ -41,3 +41,9 @@ bash baseline/prepare.sh
 ## 比较两个本地构建
 
 使用 `python3 tests/compare_builds.py LEFT.trx RIGHT.trx` 比较两个可信的本地镜像。该命令在本机离线 Docker 容器内核对 CRC 和 FIT 散列，并输出 JSON。分别检查内核、设备树、根文件系统和时间戳。退出成功只表示完成分析，差异需查看 changed_components 和 rootfs。工具不会验证厂商签名。
+
+### 使用本地原厂 BusyBox 测试诊断
+
+先按中心仓的[构建指南](https://github.com/ZhiIsland/gs7-center/blob/main/handbook/reference/build.md)准备默认 SDK 卷与 ARM64 Alpine 3.22 镜像。在支持 ARM64 执行及 volume-subpath 的 Docker 环境，在固件仓运行 `bash tests/stock_memory.sh`。可通过 `GS7_VOLUME` 指定已编译的原厂运行库卷，交叉编译仍使用默认工具链卷。仅使用可信的本地构建。
+
+脚本先运行中心 ARM64 接口回归。再只读挂载原厂目标目录的程序和库，使用断网、临时目录和仅用于切换用户与组的两项能力，检查同步及异步诊断。不接入路由器，不写编译卷。

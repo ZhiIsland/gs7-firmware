@@ -51,14 +51,14 @@ jobs:
           git -C center rev-parse HEAD
           python3 tests/integration.py
           {
-            echo "Firmware `$(git rev-parse HEAD)`"
-            echo "Center `$(git -C center rev-parse HEAD)`"
+            printf 'Firmware `%s`\n' "$(git rev-parse HEAD)"
+            printf 'Center `%s`\n' "$(git -C center rev-parse HEAD)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Download verified inputs and compile stock baseline
         run: |
           set -eu
           log="$RUNNER_TEMP/baseline.log"
-          if ! bash baseline/runner.sh >"$log" 2>&1; then
+          if ! python3 -B tools/baseline_progress.py "$log"; then
             echo "::error::Baseline failed after ${SECONDS}s"
             df -h /var/lib
             grep -Eo 'ERROR: failed to solve|No space left on device|curl: \([0-9]+\)|Error [0-9]+|FAILED|Killed' "$log" | tail -8 || true

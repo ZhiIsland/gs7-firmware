@@ -37,3 +37,6 @@
 !/tools/test_classify_baselines.py
 !/tools/compare_jq_objects.py
 !/tools/test_jq_runtime.py
+!/tools/baseline_progress.py
+!/tests/test_baseline_progress.py
+!/tests/stock_memory.sh

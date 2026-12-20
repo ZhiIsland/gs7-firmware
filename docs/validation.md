@@ -66,3 +66,12 @@
 [固件 c12b934](https://github.com/ZhiIsland/gs7-firmware/commit/c12b934) 固定[中心 610db58](https://github.com/ZhiIsland/gs7-center/commit/610db58)，复用 P1-02 的 58624 基线。打包耗时 50.473 秒，样本 SHA-256 为 `e0261834900190a8833c40d59f02d5d5e5c9c787553e0439779d3982f6fb9377`。与上一节样本比较，只有根文件系统中的 `usr/sbin/httpd` 内容变化，另有 6 条路径只改变了时间戳，未增删文件或改变权限与属主。构建检查确认直接动态依赖名称与基线一致。
 
 Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 ARM64 接口回归通过，[中心检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50565410321)通过。异步任务、外置卷探测和 DDNS 回调恢复只做了独立测试，均未随此次打包接入设备。原厂管理请求仍同步等待诊断。实机负载、登录会话和故障恢复待测。组合分发边界见[许可核对](distribution-review.md)。
+
+## P3-03 异步内存诊断
+
+[固件 1571a82](https://github.com/ZhiIsland/gs7-firmware/commit/1571a82) 固定[中心 8796a74](https://github.com/ZhiIsland/gs7-center/commit/8796a74)。复用 P1-02 的 58624 基线，打包耗时 51.679 秒。样本 SHA-256 为 `fcc5fa6a4220ccec6705e2e4ae7adc5ab4466dcd99caa4a33ee81921188891b2`。对照上一节样本，只有根文件系统中 `usr/sbin/httpd` 和 `www/GS7_Center.asp` 内容变化，5 条路径只改变时间戳，无路径增删、权限或属主变化。内核与设备树不变。
+
+- [原生 x86 和 ARM64 CI](https://github.com/ZhiIsland/gs7-center/actions/runs/50566781857) 检查跨进程提交与查询、执行失败后重试、任务过期、错误编号、互斥和不安全路径。本机 x86 模拟执行环境的同步与异步测试失败，未确认模拟环境的差异来源。
+- 打包导出的页面在 Chrome 中通过模拟响应测试，包括超时、关闭窗口、迟到的结果和旧接口兼容。另用隔离传输将页面请求转交 SDK 编译的 ARM64 接口，1.0 和 1.1 两次渲染的四个内存数值均与接口返回一致，随后卸载成功。
+- 用原厂构建目录中的 BusyBox 和运行库执行两版诊断，验证从 root 降权后的读取。单独在不具备切换身份能力的 root 容器中确认诊断失败，没有继续以 root 运行脚本。
+- 测试用独立入口调用处理函数，模拟传输不经过实际 httpd。原厂认证、信号回收、路由器负载和真实 JFFS 仍待 M03 与 M05 验收。
