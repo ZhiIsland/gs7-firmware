@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from batch_report import VARIANTS, report
+import acceptance
 
 
 class Report(unittest.TestCase):
@@ -29,6 +30,32 @@ class Report(unittest.TestCase):
                 f'build_script_sha256={"c"*64}\nprofile={profile}\nuu={uu}\n'
                 'model=GS7\nbase=3.0.0.6.102_58624\n' + checksum)
         self.folder = self.root / 'compact-stock'
+
+    def test_blank_worksheet(self):
+        sheet = acceptance.template(self.root, 'standard-off')
+        self.assertEqual(len(acceptance.review(self.root, 'standard-off', sheet)), 15)
+        with self.assertRaises(ValueError):
+            acceptance.review(self.root, 'standard-stock', sheet)
+
+    def test_invalid_evidence(self):
+        sheet = acceptance.template(self.root, 'compact-stock')
+        for invalid in (sheet.replace('M02', 'M01'), sheet.replace('待测 |', '通过 |'),
+                        sheet.replace('待测 |  |  |', '通过 | 2026-02-30 | A |'),
+                        sheet.replace('待测 |  |  |', '通过 | 2026-02-10 | /tmp/test |'),
+                        sheet[:sheet.rindex('| M12')]):
+            with self.assertRaises(ValueError):
+                acceptance.review(self.root, 'compact-stock', invalid)
+
+    def test_results_need_review(self):
+        sheet = acceptance.template(self.root, 'standard-off')
+        sheet = sheet.replace('待测 |  |  |', '通过 | 2026-01-02 | sample |')
+        self.assertEqual(acceptance.review(self.root, 'standard-off', sheet), [])
+        with self.assertRaises(ValueError):
+            acceptance.review(self.root, 'standard-off', sheet.replace('| 通过 |','| 失败 |',1))
+        with self.assertRaises(ValueError):
+            acceptance.review(self.root, 'standard-off', sheet.replace('| 通过 |', '| 不适用 |', 1))
+        declined = sheet.replace('兼容性核对 | 通过', '兼容性核对 | 不适用')
+        self.assertEqual(acceptance.review(self.root, 'standard-off', declined), ['M10 不适用'])
 
     def test_report(self):
         self.assertIn('紧凑关闭 UU', report(self.root))

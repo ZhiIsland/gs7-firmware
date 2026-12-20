@@ -78,3 +78,4 @@
 !/tests/test_benchmark_compare.py
 
 !/tests/dns_recovery.py
+!/tools/acceptance.py

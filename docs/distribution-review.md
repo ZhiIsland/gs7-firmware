@@ -101,3 +101,17 @@ SmartDNS 官方包为 9,216,268 字节，SHA-256 为 `29dcd8154ea8a21d33ae027bdb
 ## P6-08 依赖变化
 
 手动存储工具 `gs7-volume` 增加对原厂 `libcrypto.so.1.1` 的动态依赖，用于审核程序副本的 SHA-256 校验。构建检查比对依赖名单。未随镜像或仓库提供 DDNS-Go 程序，分发前仍须完成上述 OpenSSL 等条款复核。
+
+## 1f2b4d1 批次的代码与许可边界
+
+[固件 1f2b4d1](https://github.com/ZhiIsland/gs7-firmware/tree/1f2b4d1ec164e04728bf78979f69d4b2486828f0) 固定[中心 1f81f78](https://github.com/ZhiIsland/gs7-center/tree/1f81f78cdf7d7eaa5f0887b1a663cd41b9898aa4)。下表根据中心的 `src/native.sh`、`src/httpd.py`、`src/integrate.py` 和项目内的引入关系核对。头文件列包含条件分支，不表示每个函数都进入了产物。下列文件均相对于中心仓。上游程序未随仓库分发。
+
+| 安装位置或变更 | 本批涉及的项目文件 | 仍需核对 |
+|---|---|---|
+| 原厂 httpd | `src/` 下的 `center_api.h boot_check.h async_memory.h child_fds.h ddns_control.h ddns_ipc.h ddns_spec.h ddns_status.h ddns_upload.h filter_rules.h memrun.h package.h preferences.h schedule.h smart_files.h traffic.h volume_stats.h volume_web.h` | 直接编入修改的 web.c 和 httpd.c，涉及 GPL 条件、内嵌脚本与原厂链接库。组合授权未解决 |
+| 原厂管理页及菜单 | `src/` 下的 `center.html center.js bundle.js backup.js filter.js smart.js space.js speed.js traffic.js plot.js`，以及 `icons/` 的 accel、import、monitor、storage、subnet、tools 六张 PNG | 页面依赖原厂模板，逐项确认模板和图标使用及分发权，不随仓库提供原厂页面 |
+| gs7-ddns-install | `tools/ddns_install.c` 和 `src/` 下的 `autostart.h child_fds.h ddns_events.h ddns_fetch.h ddns_files.h ddns_ipc.h ddns_service.h ddns_spec.h ddns_versions.h` | 独立程序，核对 libcrypto、zlib、系统运行库及外部下载工具。原包由用户取得 |
+| gs7-smart-install 与 gs7-smart-service | `tools/smart_install.c tools/smart_service.c`，共用 `src/smart_files.h`，试运行另含 `child_fds.h filter_rules.h smart_fixture.h smart_service.h` | 安装器和监管程序分别链接 libcrypto，安装器另用 zlib。不得据此分发 SmartDNS、musl 和 libgcc |
+| gs7-volume | `tools/volume_probe.c` 和 `src/` 下的 `async_memory.h child_fds.h ddns_files.h ddns_spec.h memrun.h package.h volume_cli.h volume_ddns.h volume_devices.h volume_diag.h volume_stats.h volume_swap.h` | 独立程序，核对 libcrypto、运行库和内嵌的诊断脚本。没有引入 Koolshare 安装脚本或程序 |
+
+本批新增核对 [DDNS-Go v6.18.3 的 MIT 声明](https://github.com/jeessy2/ddns-go/blob/v6.18.3/LICENSE)。两份 Linux ARM64 归档中的 LICENSE 内容一致，SHA-256 为 `3ef2066cf37996a75cdeef1d8aec11984f6e2dde1d9efcdb6fe05d63e07337e8`。保留许可文本仍需同时核对所含依赖。中心后续 [8e7d4fd](https://github.com/ZhiIsland/gs7-center/commit/8e7d4fd) 同步了公开市场的授权附件，未改设备程序。原厂文件、修改后的管理程序及整机镜像仍暂缓分发。

@@ -79,14 +79,14 @@ def main(image, paths):
 
         def sample(root, tree):
             audit(root, tree)
-            if label.startswith(('152620d ', '70786f5 ', '131e297 ', '056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ')):
+            if label.startswith(('152620d ', '70786f5 ', '131e297 ', '056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ', '1f81f78 ')):
                 diagnostics(root, not label.startswith('152620d '))
-            if label.startswith(('131e297 ', '056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ')):
+            if label.startswith(('131e297 ', '056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ', '1f81f78 ')):
                 page = (root / 'www/GS7_Center.asp').read_text()
                 for marker in ('memManageGS', 'memDetailGS', 'function memoryDetails(', '显示设置'):
                     if marker not in page:
                         raise ValueError('missing diagnostic detail action')
-            if label.startswith(('056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ')):
+            if label.startswith(('056e0aa ', 'e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ', '1f81f78 ')):
                 web = (root / 'usr/sbin/httpd').read_bytes()
                 helper = (root / 'usr/sbin/gs7-volume').read_bytes()
                 if b'"volumeDiagnostics":true' not in web or 'volumeDiagnostic' not in page:
@@ -95,7 +95,7 @@ def main(image, paths):
                     if op not in page or op.encode() not in helper or op.encode() not in web:
                         raise ValueError('missing USB operation ' + op)
             helpers = HELPERS
-            if label.startswith(('e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ')):
+            if label.startswith(('e4ed165 ', '37df9ab ', 'dc300c3 ', '73e6738 ', '1f81f78 ')):
                 helpers += ('usr/sbin/gs7-smart-install',)
                 if b'"smartInstall":true' not in web or b'sdns:' not in web:
                     raise ValueError('missing local SmartDNS management')
@@ -105,27 +105,32 @@ def main(image, paths):
                 installer = (root / helpers[-1]).read_bytes()
                 if b'29dcd8154ea8a21d33ae027bdbe4914dfda17114693fb99d7f686761c12e2bee' not in installer:
                     raise ValueError('wrong upstream SmartDNS archive pin')
-            if label.startswith(('37df9ab ', 'dc300c3 ', '73e6738 ')):
+            if label.startswith(('37df9ab ', 'dc300c3 ', '73e6738 ', '1f81f78 ')):
                 helpers += ('usr/sbin/gs7-smart-service',)
                 for marker in (b'"smartTrial":true', b'trial_active', b'pkg.uptime.old', b'pkg.memcheck.old'):
                     if marker not in web:
                         raise ValueError('missing trial or repair ' + repr(marker))
                 if 'smartTrialGS' not in page:
                     raise ValueError('missing trial UI')
-            if label.startswith(('dc300c3 ', '73e6738 ')):
+            if label.startswith(('dc300c3 ', '73e6738 ', '1f81f78 ')):
                 if any(marker not in web for marker in (b'"filterTrial":true', b'filter_active', b'filter_conflict')):
                     raise ValueError('missing filter API')
                 if 'filterOpenGS' not in page or 'filterRulesGS' not in page:
                     raise ValueError('missing filter UI')
                 if b'filter-status' not in (root / helpers[-1]).read_bytes():
                     raise ValueError('missing filter supervisor')
-            if label.startswith('73e6738 '):
+            if label.startswith(('73e6738 ', '1f81f78 ')):
                 if b'begin-repair' not in web or 'sdns:begin-repair' not in page:
                     raise ValueError('missing repair API or UI')
                 if b'repairable' not in (root / 'usr/sbin/gs7-smart-install').read_bytes():
                     raise ValueError('missing SmartDNS repair')
                 if b'startSource' not in web or 'exitReason' not in page:
                     raise ValueError('missing service supervision')
+            if label.startswith('1f81f78 '):
+                if b'begin-upgrade' not in web or 'ddns:begin-upgrade' not in page:
+                    raise ValueError('missing DDNS upgrade')
+                if b'version_no_backup' not in web or b'rollback' not in (root / 'usr/sbin/gs7-ddns-install').read_bytes():
+                    raise ValueError('missing DDNS version management')
             boundary(base, tree, off, PROGRAMS, helpers)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:

@@ -1,5 +1,5 @@
 """Check the pinned UI integration on a synthetic tree without redistributing vendor files."""
-import pathlib, subprocess, tempfile
+import pathlib, re, subprocess, sys, tempfile
 from device_fixtures import payloads
 
 root = pathlib.Path(__file__).resolve().parents[1]
@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-smart-service' in (root/'build.sh').read_text()
     assert 'filterOpenGS' in html and 'filterRulesGS' in html and '/*FILTER*/' not in html
+    assert 'ddnsUpgradeGS' in html and 'ddnsRollbackGS' in html and 'ddns:begin-upgrade' in html
     assert 'smartTrialGS' in html and 'sdns:poll ' in html and '/*SMART*/' not in html
     assert '/tmp/root/usr/sbin/gs7-smart-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-volume' in (root/'build.sh').read_text()
@@ -56,4 +57,11 @@ with tempfile.TemporaryDirectory() as temp:
     assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
     js = html.split('<script>')[-1].split('</script>')[0]
     subprocess.run(['node','--check'], input=js.encode(),check=True)
-print('PASS pinned center and synthetic firmware page')
+
+
+# Keep the offline worksheet aligned with the exact acceptance plan under test.
+sys.path.insert(0, str(root / 'tools'))
+from acceptance import ORDER
+plan = (center / 'handbook/planning/pending-manual-tests.md').read_text()
+assert tuple(re.findall(r'^\| (M[0-9]{2}) ·', plan, re.M)) == ORDER
+print('PASS pinned center, synthetic firmware page and acceptance order')
