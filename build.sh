@@ -41,7 +41,7 @@ echo "$EXPECTED  image/GS7.trx" | sha256sum -c -
 test -s router/aarch64-musl/target.image
 test -s linux/linux-5.4.x/arch/arm64/boot/dts/mediatek/mt7988d-GS7.dtb
 '
-docker run --platform linux/amd64 "${shared[@]}" -v "$PWD/center/tools/smart_install.c:/smart_install.c:ro" -v "$PWD/center/tools/ddns_install.c:/ddns_install.c:ro" -v "$PWD/center/tools/volume_probe.c:/volume_probe.c:ro" -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 gs7-58624:deps bash /src/native.sh >"$out/native.log" 2>&1
+docker run --platform linux/amd64 "${shared[@]}" -v "$PWD/center/tools/smart_service.c:/smart_service.c:ro" -v "$PWD/center/tools/smart_install.c:/smart_install.c:ro" -v "$PWD/center/tools/ddns_install.c:/ddns_install.c:ro" -v "$PWD/center/tools/volume_probe.c:/volume_probe.c:ro" -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 gs7-58624:deps bash /src/native.sh >"$out/native.log" 2>&1
 if [[ $uu == off || $batch == all ]]; then
  docker run --platform linux/amd64 "${shared[@]}" -v "$PWD/tools/uu_off.py:/uu_off.py:ro" -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 gs7-58624:deps python3 -B /uu_off.py native >>"$out/native.log" 2>&1
 fi
@@ -57,6 +57,7 @@ cd router/aarch64-musl
 unsquashfs -no-progress -processors 4 -d /tmp/root target.image
 if [ "$GS7_UU" = off ]; then python3 -B /uu_off.py apply; fi
 install -m 0500 /build/httpd /tmp/root/usr/sbin/httpd
+install -m 0500 /build/gs7-smart-service /tmp/root/usr/sbin/gs7-smart-service
 install -m 0500 /build/gs7-smart-install /tmp/root/usr/sbin/gs7-smart-install
 install -m 0500 /build/gs7-ddns-install /tmp/root/usr/sbin/gs7-ddns-install
 install -m 0500 /build/gs7-volume /tmp/root/usr/sbin/gs7-volume
@@ -118,7 +119,7 @@ for feature in "${variants[@]}"; do
   work="$stage/$label"
   mkdir "$work"
   chmod 0770 "$work"
-  cp "$stage/httpd" "$stage/gs7-volume" "$stage/gs7-ddns-install" "$stage/gs7-smart-install" "$work/"
+  cp "$stage/httpd" "$stage/gs7-volume" "$stage/gs7-ddns-install" "$stage/gs7-smart-install" "$stage/gs7-smart-service" "$work/"
   if [[ $feature == off ]]; then cp "$stage/off-rc" "$stage/off-ntp" "$work/"; fi
   # Native installation modes are applied inside the extracted image.
   # The audit UID must be able to read these private staging copies.

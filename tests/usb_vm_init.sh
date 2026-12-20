@@ -159,6 +159,53 @@ if test "$diskless" = yes; then
     done
     echo "PASS diskless empty picker and persistent storage switch"
 fi
+# Recreate the durable names left between the backup link and rename.
+# This is a clean UBIFS remount of an interrupted layout, not a power cut.
+if test -f /plugins/repair-required; then
+    for item in memcheck uptime; do
+        put_plugin install "$item" 1.0
+        put_plugin upgrade "$item" 1.1
+        check_plugin "$item" 1.1 1
+        printf X | dd of="$home/$item.sh" bs=1 count=1 conv=notrunc 2>/dev/null
+        fix=1.0
+        if test "$item" = uptime; then fix=1.1; fi
+        cp "/plugins/$item-$fix" "$home/$item.stage"
+        chmod 600 "$home/$item.stage"
+        ln "$home/$item.sh" "$home/pkg.$item.old"
+    done
+    sync
+    umount /jffs
+    mount -t ubifs -o ro ubi0:jffs /jffs
+    interrupted_status=$(printf status | /api)
+    echo "$interrupted_status" | grep -qF '"memcheck":"invalid"'
+    echo "$interrupted_status" | grep -qF '"uptime":"invalid"'
+    echo "$interrupted_status" | grep -qF '"uptimeRepairVersion":"1.1"'
+    for item in memcheck uptime; do
+        fix=1.0
+        if test "$item" = uptime; then fix=1.1; fi
+        { printf 'repair:%s\n' "$item"; cat "/plugins/$item-$fix"; } | /api | grep -qF '"ok":false'
+        test "$(stat -c %h "$home/$item.sh")" = 2
+        test "$(stat -c %i "$home/$item.sh")" = "$(stat -c %i "$home/pkg.$item.old")"
+        cmp "/plugins/$item-$fix" "$home/$item.stage"
+    done
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    put_plugin repair memcheck 1.0
+    test "$(stat -c %h "$home/uptime.sh")" = 2
+    put_plugin repair uptime 1.1
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    check_plugin memcheck 1.0 0
+    check_plugin uptime 1.1 1
+    for item in memcheck uptime; do
+        test "$(stat -c '%a:%h' "$home/$item.sh")" = 600:1
+        test ! -e "$home/pkg.$item.old"
+        test ! -e "$home/$item.stage"
+        printf 'remove:%s' "$item" | /api | grep -qF '"ok":true'
+        test ! -e "$home/$item.sh"
+    done
+    echo 'PASS P4 interrupted repair pairs survive read-only remount, recover independently and clean up'
+fi
 # Optional offline installation. A direct installer call verifies that a
 # repeated install cannot replace a healthy package, even after remount.
 if test -x /usr/sbin/gs7-smart-install; then
@@ -224,6 +271,52 @@ if test -f /smart-archive; then
     if test -x /api; then
         smart_begin check running
         smart_poll verified
+        if test -x /usr/sbin/gs7-smart-service; then
+            # No external NIC, no stock DNS daemon in this guest. Preserve a
+            # synthetic resolver setting and require TCP/UDP 53 to stay free.
+            test "$(ls /sys/class/net)" = lo
+            ip link set lo up
+            ip -4 addr show dev lo | grep -qF '127.0.0.1/'
+            mkdir -p /etc
+            test ! -e /etc/resolv.conf
+            printf 'nameserver 127.0.0.1\n' >/etc/resolv.conf
+            resolver_before=$(sha256sum /etc/resolv.conf)
+            check_trial(){
+                test "$(sha256sum /etc/resolv.conf)" = "$resolver_before"
+                test ! -e /etc/dnsmasq.conf
+                # Ignore TCP TIME_WAIT sockets from cache health checks.
+                awk -v want="$1" '
+                  $2 ~ /:0035$/ {bad=1}
+                  ($4=="0A" || $4=="07") && $2 ~ /:3C5[DE]$/ {
+                    if ($2=="0100007F:3C5D" && $4=="0A") tcp++
+                    else if ($2=="0100007F:3C5D" && $4=="07") udp++
+                    else if ($2=="0100007F:3C5E" && $4=="07") fixture++
+                    else bad=1
+                  }
+                  END {exit (bad || tcp+0!=want || udp+0!=want || fixture+0!=want)}
+                ' /proc/net/tcp* /proc/net/udp*
+            }
+            trial_job(){
+                smart_begin "$1" running
+                test "$smart_reply" = "$(printf '{"ok":true,"state":"running","jobId":"%s"}' "$smart_job")"
+                smart_poll "$2"
+            }
+            printf status | /api | grep -qF '"smartTrial":true'
+            trial_job status trial_stopped
+            check_trial 0
+            trap 'printf sdns:stop | /api >/dev/null || :; echo GS7_VM_FAIL; poweroff -f' EXIT
+            trial_job start trial_active
+            trial_job status trial_active
+            check_trial 1
+            trial_job stop trial_stopped
+            trial_job status trial_stopped
+            check_trial 0
+            for temp in /tmp/.gs7-cache.*; do test ! -e "$temp"; done
+            test "$(stat -c '%i:%s' "$smart_dir" "$smart_dir"/*)" = "$smart_before"
+            trap 'echo GS7_VM_FAIL; poweroff -f' EXIT
+            rm /etc/resolv.conf
+            echo 'PASS E3b SmartDNS trial, loopback-only sockets, unchanged resolver fixture, stop and cleanup'
+        fi
         smart_begin remove running
         smart_poll absent
         echo 'PASS E3a sdns API upload, cross-plugin abort refusal, check and removal'

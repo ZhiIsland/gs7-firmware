@@ -20,7 +20,9 @@ if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
   client=(-v "$GS7_DDNS_ARCHIVE:/ddns.tar.gz:ro")
 fi
 smart=no
+trial=no
 if [[ -f center/src/smart_files.h ]]; then smart=yes; fi
+if [[ -f center/src/smart_fixture.h ]]; then trial=yes; fi
 if [[ -n ${GS7_SMART_ARCHIVE:-} ]]; then
   [[ $smart == yes ]] || { echo "Pinned center lacks SmartDNS support" >&2; exit 2; }
   [[ -f $GS7_SMART_ARCHIVE && ! -L $GS7_SMART_ARCHIVE && $GS7_SMART_ARCHIVE == /* && $GS7_SMART_ARCHIVE != *:* ]]
@@ -52,11 +54,12 @@ if [[ -n ${GS7_VOLUME:-} ]]; then
     # Require the new verbs when the pinned SDK supports them. A broken
     # helper must not turn an expected rejection into a legacy skip.
     if [[ -f center/src/volume_diag.h ]]; then touch "$stage/plugins/diag-required"; fi
+    if grep -q "^#define GS_UPTIME_OLD " center/src/package.h; then touch "$stage/plugins/repair-required"; fi
     api+=(-v "$stage/plugins:/plugins:ro")
   fi
 fi
 docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
-  -v "$1:/input.trx:ro" -e EXPECTED="$2" -e SMART="$smart" gs7-58624:audit sh -ec '
+  -v "$1:/input.trx:ro" -e EXPECTED="$2" -e SMART="$smart" -e TRIAL="$trial" gs7-58624:audit sh -ec '
   cd /tmp
   echo "$EXPECTED  /input.trx" | sha256sum -c - >&2
   tail -c +65 /input.trx > body
@@ -64,12 +67,13 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   dumpimage -T flat_dt -p 2 -o root.sqfs body >/dev/null
   set --
   if test "$SMART" = yes; then set -- usr/sbin/gs7-smart-install; fi
+  if test "$TRIAL" = yes; then set -- "$@" usr/sbin/gs7-smart-service; fi
   unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 usr/lib/libz.so.1 "$@" >/dev/null
   cd squashfs-root
-  if test "$SMART" = yes; then
-    test -f usr/sbin/gs7-smart-install && test ! -L usr/sbin/gs7-smart-install || exit 1
-    test "$(stat -c %a usr/sbin/gs7-smart-install)" = 500
-  fi
+  for helper in "$@"; do
+    test -f "$helper" && test ! -L "$helper" || exit 1
+    test "$(stat -c %a "$helper")" = 500
+  done
   sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install "$@" >&2
   tar cf - lib usr
 ' | docker run -i "${opts[@]}" --memory 1g --cpus 2 -e GS7_VM_MODE="$mode" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
@@ -142,8 +146,12 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   fi
   if test -f /smart.tar.gz; then
     grep -q "^PASS E3a SmartDNS UBIFS" result
-    if test -f /probes.tar; then grep -q "^PASS E3a sdns API" result; fi
+    if test -f /probes.tar; then
+      grep -q "^PASS E3a sdns API" result
+      if test -f root/usr/sbin/gs7-smart-service; then grep -q "^PASS E3b SmartDNS trial" result; fi
+    fi
   fi
+  if test -f /plugins/repair-required; then grep -q "^PASS P4 interrupted repair" result; fi
   if test -f /plugins/diag-required; then
     if test "$GS7_VM_MODE" = diskless; then
       grep -q "^PASS D3 diskless diagnostic operations refused" result
