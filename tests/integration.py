@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'memcheck-1.0.tar.gz' in html and 'memcheck-1.1.tar.gz' in html
     assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-smart-service' in (root/'build.sh').read_text()
+    assert 'filterOpenGS' in html and 'filterRulesGS' in html and '/*FILTER*/' not in html
     assert 'smartTrialGS' in html and 'sdns:poll ' in html and '/*SMART*/' not in html
     assert '/tmp/root/usr/sbin/gs7-smart-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-volume' in (root/'build.sh').read_text()

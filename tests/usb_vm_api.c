@@ -41,6 +41,9 @@ int main(void){
     /* gs_input accepts only fixed sdns operations and bounded binary chunks. */
     center=center||(n>=7&&n<sizeof(input)&&!memcmp(input,"sdns:",5));
 #endif
+#ifdef GS_FILTER_EMPTY
+    center=center||(n>=11&&n<sizeof(gs_op)&&!memcmp(input,"filter:",7));
+#endif
     if(!center&&(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5))))return 1;
     FILE *body=fmemopen(input,n,"r");
     if(!body)return 1;

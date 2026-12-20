@@ -285,7 +285,7 @@ if test -f /smart-archive; then
                 test "$(sha256sum /etc/resolv.conf)" = "$resolver_before"
                 test ! -e /etc/dnsmasq.conf
                 # Ignore TCP TIME_WAIT sockets from cache health checks.
-                awk -v want="$1" '
+                awk -v want="$1" -v second="${2:-0}" '
                   $2 ~ /:0035$/ {bad=1}
                   ($4=="0A" || $4=="07") && $2 ~ /:3C5[DE]$/ {
                     if ($2=="0100007F:3C5D" && $4=="0A") tcp++
@@ -293,7 +293,14 @@ if test -f /smart-archive; then
                     else if ($2=="0100007F:3C5E" && $4=="07") fixture++
                     else bad=1
                   }
-                  END {exit (bad || tcp+0!=want || udp+0!=want || fixture+0!=want)}
+                  ($4=="0A" || $4=="07") && $2 ~ /:(3C5F|3C60)$/ {
+                    if ($2=="0100007F:3C5F" && $4=="0A") ft++
+                    else if ($2=="0100007F:3C5F" && $4=="07") fu++
+                    else if ($2=="0100007F:3C60" && $4=="07") ff++
+                    else bad=1
+                  }
+                  END {exit (bad || tcp+0!=want || udp+0!=want || fixture+0!=want ||
+                             ft+0!=second || fu+0!=second || ff+0!=second)}
                 ' /proc/net/tcp* /proc/net/udp*
             }
             trial_job(){
@@ -308,6 +315,33 @@ if test -f /smart-archive; then
             trial_job start trial_active
             trial_job status trial_active
             check_trial 1
+            if printf status | /api | grep -qF '"filterTrial":true'; then
+                revision(){
+                    printf filter:list | /api | sed -n 's/^.*"revision":"\([a-f0-9]*\)".*$/\1/p'
+                }
+                empty=00000000000000000000000000000000
+                test "$(revision)" = "$empty"
+                printf 'filter:set %s\nads.example.com' "$empty" | /api | grep -qF '"ads.example.com"'
+                first=$(revision)
+                test "${#first}" = 32
+                printf 'filter:clear %s' "$empty" | /api | grep -qF filter_conflict
+                printf 'filter:set %s\nother.example.com' "$first" | /api | grep -qF '"rollback":true'
+                printf 'filter:rollback %s' "$(revision)" | /api | grep -qF '"ads.example.com"'
+                restored=$(revision)
+                trial_job filter-status filter_stopped
+                trial_job filter filter_active
+                trial_job filter-status filter_active
+                check_trial 1 1
+                printf 'filter:clear %s' "$restored" | /api | grep -qF filter_busy
+                trial_job filter-stop filter_stopped
+                trial_job filter-status filter_stopped
+                trial_job status trial_active
+                check_trial 1 0
+                printf 'filter:clear %s' "$restored" | /api | grep -qF '"rules":[]'
+                test "$(revision)" = "$empty"
+                for temp in /tmp/.gs7-filter.*; do test ! -e "$temp"; done
+                echo 'PASS E3c2 filter list, conflict, undo, independent concurrent trials, cleanup'
+            fi
             trial_job stop trial_stopped
             trial_job status trial_stopped
             check_trial 0
