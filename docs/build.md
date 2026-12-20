@@ -86,3 +86,17 @@ GS7_VOLUME=gs7-58624-p1-01 GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_
 单盘虚拟内存检查使用 256 MiB 虚拟盘，在来宾里顺序创建和删除各档交换文件。每版日志均须包含 16、32、64、128 MiB 四条 `PASS swap-info`、四条 `verified 4194304 bytes` 和最终的 `GS7_VM_PASS`。每档检查启停前后与换页后的状态。旧镜像跳过单盘信息检查时，仅执行原有 16 MiB 换页流程。来宾使用虚拟设备，宿主不启用交换区。
 
 P9-06 每版还要检查 `PASS direct DDNS status internal` 和 `PASS direct DDNS status usb-unmounted` 各一次。仅在临时虚拟机内移走辅助程序，内置启动和外置启动后正常卸载虚拟盘各查询 64 次。检查同一客户端及监管进程、前后文件描述符数量、响应格式和恢复后的停止操作。旧版的 SKIP 不计入结果。不要在真实路由器上移动系统文件。
+
+## 无 U 盘启动软件中心测试环境
+
+准备条件和上节相同。指定下列模式后，虚拟机不连接 USB 控制器、存储盘和网卡。缺少 SDK 或官方客户端时直接退出，避免退回到仅测试命令行。
+
+```sh
+GS7_VM_MODE=diskless GS7_VOLUME=gs7-58624-p1-01 \
+  GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz \
+  bash tests/usb_vm.sh /absolute/path/sample.trx "$EXPECTED_SHA256"
+```
+
+检查六行 `PASS diskless`、`PASS direct DDNS status internal`、`PASS UBIFS offline DDNS lifecycle` 和最后的 `GS7_VM_PASS`。没有盘时不能创建挂载目录，申请从缺失的外置盘启动或开启虚拟内存都应被拒绝。内置分区暂时只读时，原有设置仍能查询，写入应报错。测试临时改变的挂载状态只在来宾内有效，请勿在路由器上修改挂载状态来复现。
+
+该模式使用 Alpine 内核和测试启动脚本，调用镜像提取的工具与对应中心源码编译的测试入口。没有启动华硕的内核、初始化程序或实际管理服务器，不能作为 M02 或 M03 的实机验收结果。

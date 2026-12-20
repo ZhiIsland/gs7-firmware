@@ -16,7 +16,34 @@ V=/usr/sbin/gs7-volume
 M=/tmp/mnt/fixture
 ID=gs7-test-0000000001
 mount -t tmpfs -o size=32m,mode=1777 tmpfs /tmp
-mkdir -p "$M"
+# Drive the optional SDK bridge, consuming each picker snapshot once.
+volume_job(){
+    response=$(printf 'volume:%s' "$1" | /api)
+    ticket=$(echo "$response" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
+    test "${#ticket}" = 32
+    for attempt in $(seq 1 160); do
+        result=$(printf 'volume:poll %s' "$ticket" | /api)
+        case "$result" in *'"state":"running"'*) sleep .2 ;; *) return ;; esac
+    done
+    exit 1
+}
+picker_job(){
+    volume_job "$1"
+    echo "$result" | grep -qF "$2"
+    printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+}
+diskless=no
+if grep -qw gs7_mode=diskless /proc/cmdline; then
+    diskless=yes
+    test -x /api && test -f /client || exit 1
+    test ! -e /jffs
+    printf status | /api | grep -qF '"jffs":[-1,-1]'
+    test ! -e /jffs
+    test ! -e /tmp/mnt
+    echo "PASS diskless read-only status before internal flash mount"
+else
+    mkdir -p "$M"
+fi
 "$V" status
 test ! -e /dev/sda
 while read -r module; do
@@ -31,6 +58,25 @@ cat /proc/mtd
 mkdir /jffs
 mount -t ubifs ubi0:jffs /jffs
 "$V" status
+if test "$diskless" = yes; then
+    test ! -e /dev/sda
+    test ! -e /sys/module/usb_storage
+    test ! -e /sys/module/xhci_pci
+    test ! -e /sys/module/ext4
+    test ! -e /jffs/.gs7-center
+    printf status | /api | grep -qF '"storage":1'
+    test ! -e /jffs/.gs7-center
+    printf off:storage | /api | grep -qF '"storage":0'
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    printf status | /api | grep -qF '"storage":0'
+    printf volume:devices | /api | grep -qF '"error":"volume_rejected"'
+    printf on:storage | /api | grep -qF '"storage":1'
+    for action in devices candidates; do
+        picker_job "$action" '{"ok":true,"state":"ready","devices":[]}'
+    done
+    echo "PASS diskless empty picker and persistent storage switch"
+fi
 if test -f /client; then
     ctl=/usr/sbin/gs7-ddns-install
     # Only an exact legacy response opts out. Match the full response to
@@ -180,6 +226,22 @@ CONFIG
         test "$(sha256sum "$config")" = "$damaged_config"
         configure_client
     fi
+    if test "$diskless" = yes; then
+        test "$has_settings" = yes
+        absent_disk_requests(){
+            before=$(sha256sum "$config" /jffs/.gs7-center/state)
+            for action in "ddns-start fixture 8:1 $ID ddns-go" "swap-on fixture 8:1 $ID 16"; do
+                volume_job "$action"
+                test "$result" = '{"ok":true,"state":"failed","error":"denied"}' || { echo "Unexpected absent-disk result"; exit 1; }
+                check_settings ready
+                client_memory stopped
+                test ! -e /tmp/mnt
+                test "$(sha256sum "$config" /jffs/.gs7-center/state)" = "$before"
+            done
+            echo "PASS diskless $1 stale DDNS and swap requests refused, settings unchanged"
+        }
+        absent_disk_requests internal
+    fi
     umount /jffs
     mount -t ubifs ubi0:jffs /jffs
     "$ctl" verify
@@ -215,6 +277,33 @@ CONFIG
     fi
     echo "PASS UBIFS offline DDNS lifecycle"
 fi
+if test "$diskless" = yes; then
+    test "$direct_status" = yes
+    # Only the internal settings remain when an external-only client is missing.
+    configure_client
+    umount /jffs
+    mount -t ubifs -o ro ubi0:jffs /jffs
+    printf status | /api | grep -qF '"ddnsGo":{"state":"absent","freeKiB":-1'
+    printf off:storage | /api | grep -qF '{"ok":false}'
+    printf status | /api | grep -qF '"storage":1'
+    check_settings ready
+    echo "PASS diskless read-only flash, failed write left storage enabled"
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    absent_disk_requests settings-only
+    "$ctl" clear
+    check_settings missing
+    test ! -e /tmp/mnt
+    test ! -e /dev/sda
+    test "$(awk 'END{print NR}' /proc/swaps)" = 1
+    printf status | /api | grep -qF '"storage":1'
+    "$V" status | grep -qF '"activeSwaps":0'
+    echo "PASS diskless center without USB controller, disk or mount directory"
+    echo GS7_VM_PASS
+    trap - EXIT
+    poweroff -f
+    exit 0
+fi
 for i in $(seq 1 80); do test ! -b /dev/sda || break; sleep .1; done
 D=$(cat /sys/block/sda/dev)
 readlink /sys/dev/block/"$D"
@@ -230,22 +319,6 @@ case "$rc:$list" in
     '2:{"ok":false,"error":"usage"}') echo 'SKIP picker: legacy CLI' ;;
     *) echo 'Unexpected picker response'; exit 1 ;;
 esac
-# Drive the optional SDK bridge, consuming each picker snapshot once.
-volume_job(){
-    response=$(printf 'volume:%s' "$1" | /api)
-    ticket=$(echo "$response" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
-    test "${#ticket}" = 32
-    for attempt in $(seq 1 160); do
-        result=$(printf 'volume:poll %s' "$ticket" | /api)
-        case "$result" in *'"state":"running"'*) sleep .2 ;; *) return ;; esac
-    done
-    exit 1
-}
-picker_job(){
-    volume_job "$1"
-    echo "$result" | grep -qF "$2"
-    printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
-}
 marker="$M/.gs7-volume-id"
 empty='{"ok":true,"state":"ready","devices":[]}'
 rc=0

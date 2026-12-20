@@ -9,7 +9,10 @@ int main(void){
     if(!cmd||!fgets(cmdline,sizeof(cmdline),cmd)||!strstr(cmdline,"gs7_usb_fixture=1"))return 1;
     fclose(cmd);
     size_t n=fread(input,1,sizeof(input),stdin);
-    if(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5)))return 1;
+    int center=(n==6&&!memcmp(input,"status",6))||
+               (n==10&&!memcmp(input,"on:storage",10))||
+               (n==11&&!memcmp(input,"off:storage",11));
+    if(!center&&(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5))))return 1;
     FILE *body=fmemopen(input,n,"r");
     if(!body)return 1;
     gs_input(NULL,body,n,NULL);

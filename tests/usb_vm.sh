@@ -7,6 +7,13 @@ cd "$(dirname "$0")/.."
  echo "Usage: $0 /absolute/path/to/trusted-local.trx expected-sha256" >&2; exit 2;
 }
 [[ "$1" == /* && "$1" != *:* ]]
+# A diskless run requires the SDK probe and pinned DDNS client.
+mode=${GS7_VM_MODE:-usb}
+case "$mode" in
+  usb) ;;
+  diskless) [[ -n ${GS7_VOLUME:-} && -n ${GS7_DDNS_ARCHIVE:-} ]] || exit 2 ;;
+  *) echo "Expected GS7_VM_MODE=usb or diskless" >&2; exit 2 ;;
+esac
 client=()
 if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
   [[ -f $GS7_DDNS_ARCHIVE && ! -L $GS7_DDNS_ARCHIVE && $GS7_DDNS_ARCHIVE == /* && $GS7_DDNS_ARCHIVE != *:* ]]
@@ -45,7 +52,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   cd squashfs-root
   sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install >&2
   tar cf - lib usr
-' | docker run -i "${opts[@]}" --memory 1g --cpus 2 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
+' | docker run -i "${opts[@]}" --memory 1g --cpus 2 -e GS7_VM_MODE="$mode" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
   ${client[@]+"${client[@]}"} ${api[@]+"${api[@]}"} -v "$PWD/tests/usb_vm_pages.c:/probe.c:ro" -v "$PWD/tests/usb_vm_ubi.c:/ubi.c:ro" \
   -v "$PWD/tests/usb_vm_init.sh:/guest-init:ro" gs7-usb-check:arm64 sh -ec '
   set -o pipefail
@@ -68,7 +75,9 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   cp /guest-init root/init
   chmod 755 root/init
   kver=$(basename /lib/modules/*-lts)
-  for m in xhci_pci usb_storage sd_mod ext4 mtdram zstd ubifs; do
+  set -- mtdram zstd ubifs
+  if test "$GS7_VM_MODE" = usb; then set -- xhci_pci usb_storage sd_mod ext4 "$@"; fi
+  for m in "$@"; do
     modprobe -S "$kver" --show-depends "$m"
   done >deps
   awk "\$1==\"insmod\"&&!seen[\$2]++{print \$2}" deps | while read -r file; do
@@ -82,13 +91,19 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     echo "/modules/$base" >>root/load
   done
   (cd root; find . | cpio -o -H newc >/tmp/initrd)
-  # Leave room for a 128 MiB swap file, 64 MiB reserve and ext4 overhead.
-  truncate -s 256M usb.img
-  mkfs.ext4 -q -b 4096 -F usb.img
+  set --
+  if test "$GS7_VM_MODE" = usb; then
+    # Leave room for a 128 MiB swap file, 64 MiB reserve and ext4 overhead.
+    truncate -s 256M usb.img
+    mkfs.ext4 -q -b 4096 -F usb.img
+    set -- -device qemu-xhci,id=xhci -drive file=usb.img,format=raw,if=none,id=stick \
+      -device usb-storage,bus=xhci.0,drive=stick
+  fi
   timeout 120 qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m 384M \
     -nodefaults -nographic -monitor none -serial stdio -no-reboot -nic none \
-    -kernel /boot/vmlinuz-lts -initrd initrd -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1" \
-    -device qemu-xhci,id=xhci -drive file=usb.img,format=raw,if=none,id=stick \
-    -device usb-storage,bus=xhci.0,drive=stick | tee result
+    -kernel /boot/vmlinuz-lts -initrd initrd \
+    -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1 gs7_mode=$GS7_VM_MODE" "$@" | tee result
+  if test "$GS7_VM_MODE" = diskless; then grep -q "^PASS diskless center" result; fi
+  if grep -q "^GS7_VM_FAIL" result; then exit 1; fi
   grep -q "^GS7_VM_PASS" result
 '
