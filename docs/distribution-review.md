@@ -1,8 +1,37 @@
 # P1-04 · 软件中心与 httpd 组合分发核对
 
-**尚未确认整机镜像的再分发权限。** 本页记录一份 GS7 标准版 58624 离线样本的技术关系，供核对[本仓许可](../LICENSE)、[第三方声明](../NOTICE.md)和[中心许可](https://github.com/ZhiIsland/gs7-center/blob/cd7279ef3a98d1e2c0ef440afab838609650b4a6/LICENSE)时使用。
+**尚未确认整机镜像的再分发权限。** 本页按构建批次记录 GS7 58624 的集成关系与分发范围，供核对[本仓许可](../LICENSE)、[第三方声明](../NOTICE.md)和[中心许可](https://github.com/ZhiIsland/gs7-center/blob/70786f5f4c16000b5bf5fb836cf3304894a03610/LICENSE)时使用。
 
-## 已查证
+## 70786f5 批次的公开范围
+
+[固件 d71a11a](https://github.com/ZhiIsland/gs7-firmware/commit/d71a11a) 固定[中心 70786f5](https://github.com/ZhiIsland/gs7-center/tree/70786f5f4c16000b5bf5fb836cf3304894a03610)。[四版样本摘要及离线检查](validation.md#p3-至-p6-诊断设置双版本恢复与可选自启)可公开。**四版 TRX、拆出的管理程序、原厂文件和构建卷均不在本次公开范围内。** 构建者按[基线说明](../baseline/README.md)自行向厂商取得指定版本的源码包。恢复镜像另从厂商取得，见[恢复说明](recovery.html)。
+
+两仓的 `LICENSE` 内容一致。仅对权利人有权按该许可授权的独立原创部分，允许非商业免费使用和分享。分享须保留许可全文、来源、署名、版权和第三方声明。发布修改版或将修改版部署为对外网络服务时，还须注明改动、日期、维护方和原项目地址，显著提供可匿名免费取得的完整对应源码，适用部分继续采用同一许可。第三方材料与受上游许可约束的修改分别审查。
+
+### 相对中心 152620d 的变化
+
+| 交付物 | 新增内容和实际去向 |
+|---|---|
+| 管理程序 | `src/httpd.py` 在原厂 `web.c` 的定时检查中加入 `boot_check.h` 与 `gs_boot_try()`。`center_api.h` 引入 `preferences.h`。`package.h` 增加系统运行时间 1.0 回退脚本，与内存诊断 1.0 一起嵌入 httpd。核对授权时须覆盖两份脚本。 |
+| DDNS-Go 安装器 | `tools/ddns_install.c` 引入 `src/autostart.h`。管理程序用 `execve` 调用独立的 `/usr/sbin/gs7-ddns-install auto-boot`。安装器仍链接原厂 libcrypto 和 zlib。启用自启不会把上游客户端打入固件。 |
+| 市场及中心页 | 新增 `docs/plugins/uptime-1.0.tar.gz` 和 `uptime-1.1.tar.gz`。逐字节核对两包与 `src/bundle.js` 对应内嵌归档一致，两份脚本分别与 [SDK 源码](https://github.com/ZhiIsland/gs7-center/blob/70786f5f4c16000b5bf5fb836cf3304894a03610/tools/plugin_sdk.py#L184) 的 `UPTIME_V1`、`UPTIME_V11` 一致。生成后的中心页另含原厂模板。 |
+| 测试源码 | 中心新增 `tests/autostart.py` 和 `tests/preferences.py`，固件仓新增 `tests/device_fixtures.py`。它们用于验证，不进入四版镜像。 |
+
+两个市场包均只有 `manifest.json` 和 `payload`，没有随包许可全文，清单也未列许可或源码链接。直接转发单个包会遗漏仓库声明。下表摘要对应完整压缩包，可用 `sha256sum center/docs/plugins/uptime-*.tar.gz` 复查。
+
+| 版本 | SHA-256 |
+|---|---|
+| 1.0 | `411bf8ced7b295e85d903e3cc0b45568e8f5a9813742b88b5370a8f03394a620` |
+| 1.1 | `184fe6eaabf66a4954c4de66ea1dd69bd632b7c42261df6372fcfd4588993d22` |
+
+### 还需取得的依据
+
+- [x] **市场下载说明**　[中心 5951ec7](https://github.com/ZhiIsland/gs7-center/blob/5951ec7/PLUGIN_POLICY.md) 已列出运行时间和发布维护方。自研包下载页链接到 70786f5 对应源码，另提供[许可和第三方声明全文](https://github.com/ZhiIsland/gs7-center/blob/5951ec7/docs/GS7-LICENSE.txt)。原安装包保持不变，转发时须另附声明文件。
+- [ ] **市场单独分发**　逐一核对作者、权利来源和实际授权范围。下载链接和维护方署名不能替代权属核查。
+- [ ] **组合授权**　向新增头文件、两份内嵌脚本与集成代码的权利人取得允许按适用 GPL 条款分发组合的明确依据，或记录其他有效授权及适用范围。独立插件的免费使用许可无法单独证明这项权利。未解决时不分发该组合。
+- [ ] **厂商及依赖**　逐项记录原厂模板与图标、驱动、无线固件、预编译目标文件及工具链的来源、版本、许可原文与再分发条款。缺少明确授权的材料由构建者另行取得。对拟交付的每个版本保存链接输入、适用例外、对应源码和可复现构建步骤，按下列清单复核。
+
+## 早期标准版样本的链接关系
 
 样本来自[固件 b9e2826](https://github.com/ZhiIsland/gs7-firmware/tree/b9e282612d09dd31437371fdccb344507aa71883)和[中心 cd7279e](https://github.com/ZhiIsland/gs7-center/tree/cd7279ef3a98d1e2c0ef440afab838609650b4a6/src)，改版 TRX 的 SHA-256 为 `416c82d2982ec5e14e7d7541b1ccbacbc24d21e0e3850a8b86366bef560cafe0`。核对时只读挂载本地构建卷和样本，容器禁网，未运行固件程序。
 
