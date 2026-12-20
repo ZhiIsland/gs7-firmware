@@ -59,14 +59,26 @@ if test -f /client; then
     # process high-water mark, not VmPeak (virtual address space).
     client_memory(){
         awk -v origin="$1" '
-          FNR==1 { selected=0 }
-          $1=="Uid:" && $2==48731 && $3==48731 { selected=1; clients++ }
-          selected && $1=="VmRSS:" && $3=="kB" { rss=$2; readings++ }
-          selected && $1=="VmHWM:" && $3=="kB" { peak=$2; readings++ }
-          END {
+          BEGIN {
+            # A short-lived process can disappear after shell expansion.
+            # Explicit getline skips vanished entries without losing the rest.
+            for(i=1; i<ARGC; i++){
+              file=ARGV[i]; selected=0
+              while((getline < file)>0){
+                if ($1=="Uid:"){
+                  if (file=="/proc/1/status" && $2==0) init_seen=1
+                  if ($2==48731 && $3==48731) { selected=1; clients++ }
+                }
+                if (selected && $1=="VmRSS:" && $3=="kB") { rss=$2; readings++ }
+                if (selected && $1=="VmHWM:" && $3=="kB") { peak=$2; readings++ }
+              }
+              close(file)
+            }
+            if (!init_seen) exit 1
             if (origin=="stopped") exit (clients!=0)
             if (clients!=1 || readings!=2 || !(rss+0>0) || peak+0<rss+0) exit 1
             printf "DDNS memory %s rss=%d peak=%d KiB\n",origin,rss,peak
+            exit 0
           }
         ' /proc/[0-9]*/status
     }
