@@ -64,6 +64,26 @@ def dependencies(data):
     return deps
 
 
+def module_order(rows):
+    """Check each flat depmod list in reverse, starting with no loaded modules."""
+    missing = duplicates = incomplete = late = 0
+    for deps in rows.values():
+        loaded = set()
+        for item in reversed(deps):
+            duplicates += item in loaded
+            if item not in rows:
+                missing += 1
+            else:
+                for prerequisite in rows[item]:
+                    if prerequisite not in deps:
+                        incomplete += 1
+                    elif prerequisite not in loaded:
+                        late += 1
+            loaded.add(item)
+    return {'missing_entries': missing, 'duplicate_dependencies': duplicates,
+            'omitted_prerequisites': incomplete, 'order_violations': late}
+
+
 def jq_metadata(data):
     # ELF64 section table. Compare section bytes without dumping strings or code.
     if data[:6] != b'\x7fELF\x02\x01':
@@ -87,13 +107,19 @@ def jq_metadata(data):
 def classify(path, a, b):
     if path == DEPS:
         x, y = dependencies(a), dependencies(b)
-        return {'rows': [len(x), len(y)], 'same_key_order': list(x) == list(y),
+        reordered = sorted(k for k in x.keys() & y.keys()
+                           if x[k] != y[k] and sorted(x[k]) == sorted(y[k]))
+        return {'reverse_order_checks': [module_order(x), module_order(y)],
+                'reordered_modules': [k.split(b'/')[-1].decode('ascii') for k in reordered],
+                'rows': [len(x), len(y)], 'same_key_order': list(x) == list(y),
                 'same_dependencies': (x.keys() == y.keys() and
                                       all(sorted(x[k]) == sorted(y[k]) for k in x)),
                 'changed_rows': sum(x[k] != y[k] for k in x.keys() & y.keys())}
     if path == 'usr/bin/jq':
         (x, u), (y, v) = map(jq_metadata, (a, b))
-        return {'GS7_define_counts': [x.count(b'-DGS7'), y.count(b'-DGS7')],
+        return {'flags_bytes': [len(x), len(y)],
+                'rodata_bytes': [len(u[b'.rodata']), len(v[b'.rodata'])],
+                'GS7_define_counts': [x.count(b'-DGS7'), y.count(b'-DGS7')],
                 'same_flags_without_GS7': x.replace(b'-DGS7 ', b'') == y.replace(b'-DGS7 ', b''),
                 'text_changed': u[b'.text'] != v[b'.text'],
                 'changed_sections': sum(u.get(k) != v.get(k) for k in u.keys() | v.keys())}

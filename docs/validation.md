@@ -54,3 +54,9 @@
 [固件 4a75a44](https://github.com/ZhiIsland/gs7-firmware/commit/4a75a44) 固定[中心 dba73d8](https://github.com/ZhiIsland/gs7-center/commit/dba73d8)。仅更新中心指针及快速检查时，[固件检查](https://github.com/ZhiIsland/gs7-firmware/actions/runs/50564463740) 用时 11 秒，未触发新一轮整机编译。复用 P1-02 的 58624 基线，本地执行 `bash build.sh` 用时 51.855 秒，包含接口构建、重新打包和镜像检查。耗时为单次记录。
 
 本地样本 SHA-256 为 `45be66affa072808ec0eba0469a444cc4aaee0c8f50ba267cdb7ca89ec431db6`，比 linux 卷上限小 4,523,816 字节。对照原厂基线，仅根文件系统组件发生变化，新增 8 条路径，修改 httpd、菜单和样式，未删除文件或改变既有权限和属主。打包导出的管理页面通过模拟后台测试，ARM64 隔离测试通过安装 1.0、升级 1.1、运行、回退和卸载。尚未实机刷写或验证断电恢复。
+
+## P4-03 写入状态确认
+
+[固件 b9e2826](https://github.com/ZhiIsland/gs7-firmware/commit/b9e2826) 固定[中心 cd7279e](https://github.com/ZhiIsland/gs7-center/commit/cd7279e)。复用 P1-02 的 58624 基线，打包耗时 54.645 秒，样本 SHA-256 为 `416c82d2982ec5e14e7d7541b1ccbacbc24d21e0e3850a8b86366bef560cafe0`。对照上一节的集成样本，仅根文件系统中的 `www/GS7_Center.asp` 内容不同，另有 6 条路径仅时间戳变化。没有增删路径或改变权限与属主。
+
+打包页面通过模拟后台回归，覆盖升级和回退成功但应答丢失的情况。进程退出测试覆盖两个方向各 7 处中断。尚未验证真实断电、JFFS 持久性或路由器启动。

@@ -34,3 +34,6 @@
 !/tools/test_check_recovery.py
 !/.github/workflows/baseline.yml
 !/tools/classify_baselines.py
+!/tools/test_classify_baselines.py
+!/tools/compare_jq_objects.py
+!/tools/test_jq_runtime.py
