@@ -133,6 +133,114 @@ if test -x /api; then
     operate remove-empty sample '"state":"absent"'
     test ! -e "$M/gs7-plugins/sample"
 fi
+# Probe the extracted CLI itself, independently of the SDK used for /api.
+# Before prepare, the new read-only check must reject the missing directory.
+# Only the exact legacy unknown-command response is an allowed skip.
+ddns_usb=no
+if test -f /client; then
+    rc=0
+    probe=$("$V" ddns-check "$M" "$D" "$ID" ddns-go) || rc=$?
+    case "$rc:$probe" in
+        '1:{"ok":false,"error":"denied"}') ddns_usb=yes ;;
+        '2:{"ok":false,"error":"usage"}') ;;
+        *) echo 'Unexpected USB DDNS probe response'; exit 1 ;;
+    esac
+fi
+if test "$ddns_usb" = yes; then
+    internal=/jffs/.gs7-center/ddns-go
+    external="$M/gs7-plugins/ddns-go"
+    ddns_volume(){
+        reply=$("$V" "$1" "$M" "$D" "$ID" ddns-go)
+        echo "$reply" | grep -qF '"ok":true'
+        echo "$reply" | grep -F "\"state\":\"$2\""
+    }
+    reject_volume(){
+        if reply=$("$V" "$1" "$M" "$D" "$2" ddns-go); then
+            echo "unexpected success: $1"
+            exit 1
+        fi
+        echo "$reply" | grep -qF '"ok":false'
+    }
+    check_separation(){
+        test "$(ls -A "$M/gs7-plugins")" = ddns-go
+        test "$(ls -A "$external")" = client
+        test "$(stat -c '%u:%a:%h' "$external/client")" = 0:500:1
+        test "$(stat -c '%u:%a:%h' "$internal/service.json")" = 0:600:1
+        test "$(sha256sum "$internal/service.json")" = "$config_digest"
+        test -z "$(find "$M" -name service.json)"
+    }
+    "$ctl" install </client
+    configure_client
+    config_digest=$(sha256sum "$internal/service.json")
+    reject_volume ddns-export "$ID"
+    test ! -e "$external"
+    "$V" prepare "$M" "$D" "$ID" ddns-go 10879138 67108864
+    reject_volume ddns-export wrong-volume-1234
+    test -z "$(ls -A "$external")"
+    ddns_volume ddns-export ready
+    check_separation
+    "$ctl" verify
+    if test -x /api; then
+        operate ddns-check ddns-go '"state":"verified"'
+        echo 'PASS P6-08 USB DDNS verification via asynchronous center handler'
+    else
+        ddns_volume ddns-check verified
+    fi
+    reject_volume ddns-remove wrong-volume-1234
+    "$ctl" start
+    reject_volume ddns-start "$ID"
+    "$ctl" status | grep '"state":"running"'
+    "$ctl" stop
+    "$ctl" remove
+    test ! -e "$internal/client"
+    check_separation
+
+    # Change the final bytes without changing the file size or final mode.
+    # The only modified target is the VM copy on the disposable ext4 disk.
+    chmod 600 "$external/client"
+    printf VM-TEST | dd of="$external/client" bs=1 seek=10879131 conv=notrunc 2>/dev/null
+    chmod 500 "$external/client"
+    test "$(stat -c %s "$external/client")" = 10879138
+    reject_volume ddns-check "$ID"
+    reject_volume ddns-start "$ID"
+    reject_volume ddns-restore "$ID"
+    "$ctl" status | grep '"state":"stopped"'
+    test ! -e "$internal/client"
+    check_separation
+    chmod 600 "$external/client"
+    cat /client > "$external/client"
+    chmod 500 "$external/client"
+    ddns_volume ddns-check verified
+    reject_volume ddns-start wrong-volume-1234
+    ddns_volume ddns-start running_usb
+    sleep 1
+    "$ctl" status | grep '"state":"running"'
+    awk '$4=="0A"{exit 1}' /proc/net/tcp /proc/net/tcp6
+    test ! -e "$internal/client"
+    reject_volume ddns-start "$ID"
+    if response=$("$ctl" clear); then exit 1; fi
+    echo "$response" | grep '"error":"busy"'
+    check_separation
+    "$ctl" stop
+    "$ctl" status | grep '"state":"stopped"'
+    test ! -e "$internal/client"
+    ddns_volume ddns-restore restored
+    "$ctl" verify
+    check_separation
+    ddns_volume ddns-remove absent
+    test -z "$(ls -A "$external")"
+    "$V" remove-empty "$M" "$D" "$ID" ddns-go
+    test ! -e "$external"
+    "$ctl" start
+    "$ctl" status | grep '"state":"running"'
+    "$ctl" stop
+    "$ctl" clear
+    "$ctl" remove
+    test -z "$(ls -A "$internal")"
+    echo 'PASS P6-08 USB DDNS export, identity, corruption, singleton, USB-only start, restore and cleanup'
+else
+    echo 'SKIP P6-08 USB DDNS: no client fixture or older volume helper'
+fi
 operate swap-prepare 16 '"state":"ready"'
 operate swap-on 16 '"state":"active"'
 cat /proc/swaps

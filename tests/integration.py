@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert '/tmp/root/usr/sbin/gs7-volume' in (root/'build.sh').read_text()
     for command in ('begin','download','chunk ','abort ','commit ','poll ','remove'):
         assert 'ddns:'+command in html
+    for operation in ('ddns-export','ddns-check','ddns-start','ddns-restore','ddns-remove'):
+        assert operation in html and operation in (center/'src/volume_web.h').read_text()
+    assert 'volumeDdns' in html
     assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
     js = html.split('<script>')[-1].split('</script>')[0]
     subprocess.run(['node','--check'], input=js.encode(),check=True)
