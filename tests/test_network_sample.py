@@ -95,13 +95,17 @@ def check(root, stock):
     assert malformed == dict(dict.fromkeys(base), mtk_wed_live=False), malformed
     assert dup == dict.fromkeys(base)
     from io import StringIO
-    from router_benchmark import network_trend
+    from router_benchmark import network_trend, plain_trend
     def analyze(*samples):
         return network_trend(StringIO(''.join(json.dumps(v)+'\n' for v in samples)))
     start = dict(base, uptime_s=0, rx_packets=MAX-12)
     middle = dict(start, uptime_s=1, cpu_busy_pct=40, rx_packets=MAX-10)
     end = dict(base, uptime_s=4, cpu_busy_pct=80, mtkhnat_live=None)
     trend = analyze(start, middle, end)
+    assert '平均负载 70' in plain_trend(trend) and '最高温度 61.234 ℃' in plain_trend(trend)
+    assert '接收包数 12' in plain_trend(trend)
+    assert '接口计数中途回退' in plain_trend(analyze(start, dict(middle, rx_dropped=0), end))
+    assert '平均负载 未知' in plain_trend(analyze(start, end, middle))
     assert trend['rx_packets']=={'delta':12, 'per_second':3}
     assert trend['cpu_busy_pct']['time_weighted_mean']==70
     assert trend['mtkhnat_live']['unknown_samples']==1 and trend['thermal_peak_mC']==61234

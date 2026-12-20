@@ -353,6 +353,48 @@ def memory_trend(source):
     return report
 
 
+def plain_trend(report):
+    """Render only validated aggregate values, without exposing raw samples."""
+    def show(value, unit='', divisor=1):
+        if value is None:
+            return '未知'
+        if divisor != 1:
+            value = f'{value / divisor:,.3f}'.rstrip('0').rstrip('.')
+        return f'{value}{unit}'
+
+    count = report['samples']
+    lines = [f"共采样 {count} 次，持续时间 {show(report['duration_s'], ' 秒')}。"]
+    if report['duration_s'] is None:
+        lines.append('时间记录缺失或顺序异常，请检查中途是否重启。无法计算区间变化。')
+    if 'available_KiB' in report:
+        ram, swap = report['available_KiB'], report['swap_KiB']
+        lines.extend([
+            f"可用内存最低 {show(ram['minimum_observed'], ' MiB', 1024)}，有效记录 {ram['observed']}/{count}。",
+            f"虚拟内存最高用量 {show(swap['peak_used_observed'], ' MiB', 1024)}，有效记录 {swap['observed']}/{count}。",
+            f"虚拟内存读入 {show(report['pswpin']['delta'], ' 页')}，写出 {show(report['pswpout']['delta'], ' 页')}。",
+            f"因内存不足被系统终止的进程数为 {show(report['oom_kill']['delta'])}。",
+        ])
+        if report['oom_kill']['delta']:
+            lines.append('先检查高占用插件和系统日志，再决定是否启用虚拟内存。')
+        if any(report[k]['status'] == 'reset' for k in COUNTERS):
+            lines.append('部分计数中途回退，对应变化记为未知。')
+    else:
+        cpu = report['cpu_busy_pct']
+        lines.extend([
+            f"处理器平均负载 {show(cpu['time_weighted_mean'], '%')}，最高 {show(cpu['peak_observed'], '%')}。",
+            f"传感器最高温度 {show(report['thermal_peak_mC'], ' ℃', 1000)}，有效记录 {report['thermal_samples']}/{count}。",
+        ])
+        if report['counter_reset']:
+            lines.append('接口计数中途回退，无法计算收发变化。')
+        for direction, name in [('rx', '接收'), ('tx', '发送')]:
+            packets, errors, dropped = [show(report[direction + '_' + k]['delta'])
+                                        for k in ('packets', 'errors', 'dropped')]
+            lines.append(f'{name}包数 {packets}，错误 {errors}，丢弃 {dropped}。')
+        lines.append('接口丢弃数不能直接换算成上网丢包率。这些读数也无法确认硬件加速效果。')
+    lines.append('未知表示数据不足。最低值和最高值仅限已记录的样本。')
+    return '\n'.join(lines)
+
+
 def test_memory():
     from io import StringIO
 
@@ -396,6 +438,10 @@ def test_memory():
         reset = summarize([rows[0], rows[1], dict(rows[2], pswpin=0)])
         assert reset['pswpin']['status'] == 'reset' and reset['pswpin']['delta'] is None
         restarted = summarize([rows[0], dict(rows[1], uptime_s=1)])
+        assert '时间记录缺失' in plain_trend(restarted)
+        assert '进程数为 未知' in plain_trend(missing)
+        assert '计数中途回退' in plain_trend(reset)
+        assert '虚拟内存最高用量 2 MiB，有效记录 3/4' in plain_trend(summarize(usage))
         assert restarted['duration_s'] is None and restarted['oom_kill']['delta'] is None
         assert summarize(rows[:2])['oom_kill']['delta'] == 0
         for invalid in ['{}\n', '{}\n{"pswpin":1,"pswpin":1}', '{}\n{"oom_kill":false}',
@@ -521,6 +567,8 @@ def main():
     memory.add_argument('--input', type=Path, required=True, help='memory_sample.sh output, or - for stdin')
     network = cmds.add_parser('network', help='offline interface and CPU summary')
     network.add_argument('--input', type=Path, required=True, help='network_sample.sh JSONL, or -')
+    for command in (memory, network):
+        command.add_argument('--plain', action='store_true', help='show a short Chinese report')
     run = cmds.add_parser('measure', help='measure one authorized private IPv4 host')
     run.add_argument('--router', type=local_address, required=True)
     run.add_argument('--samples', type=int, default=20)
@@ -550,7 +598,7 @@ def main():
             else:
                 with args.input.open(encoding='utf-8') as stream:
                     report = summarize(stream)
-            print(json.dumps(report, indent=2, allow_nan=False))
+            print(plain_trend(report) if args.plain else json.dumps(report, indent=2, allow_nan=False))
         elif args.action == 'measure':
             port = args.port if args.port is not None else (443 if args.https else 80)
             if not 3 <= args.samples <= 60 or not 1 <= port <= 65535:

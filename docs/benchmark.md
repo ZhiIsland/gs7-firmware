@@ -112,3 +112,14 @@ ssh -T gs7-test sh -s -- eth0 61 1 <tests/network_sample.sh >network-before.json
 - `cpu_busy_pct.time_weighted_mean` 按实际采样间隔加权。时间倒退或任一区间缺读数时显示 null。峰值和最高温只取已观测样本。
 - 收发、错误、丢弃计数分别显示增量与每秒速率。任一计数下降时，整组接口增量无效。某项缺失时不推算该项。采样中换接口或重启且计数未下降的情况需由测试者另行排除。
 - 模块状态按已加载、其他和未知分别计数。分析工具不把接口计数换算成端到端吞吐量或硬件转发率。
+
+### 直接看中文结果
+
+已经有采样文件时，在电脑上执行下列命令。只读取本地文件，无需重新连接路由器。
+
+```sh
+python3 -B tests/router_benchmark.py memory --plain --input memory-before.jsonl
+python3 -B tests/router_benchmark.py network --plain --input network-before.jsonl
+```
+
+先看有效记录数和时间是否连续。若报告显示系统因内存不足终止过进程，先排查当时运行的插件和负载。虚拟内存的最高用量与最低可用内存可能出现在不同时间。传感器最高温度未必来自处理器。缺少数据时显示「未知」，不要按零计算。对比时使用相同测试时长、设备和负载。
