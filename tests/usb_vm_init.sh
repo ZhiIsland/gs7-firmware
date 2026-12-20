@@ -133,6 +133,38 @@ if test -f /client; then
         test "$supervisor" -gt 1
         handles=$(ls -1 "/proc/$supervisor/fd" | wc -l)
         test "$handles" -gt 0
+        # P9-07: sample before polling. A voluntary switch is not necessarily
+        # a timer wakeup. Report observations only, with no pass threshold.
+        active_pair(){
+            awk -v parent="$supervisor" '
+              $1=="State:" && $2 !~ /^[ZXx]$/ {live++}
+              NR==FNR && $1=="PPid:" && $2==parent {linked=1}
+              NR==FNR && $1=="Uid:" && $2==48731 && $3==48731 {owned=1}
+              END {exit !(live==2 && linked && owned)}
+            ' "$client" "/proc/$supervisor/status"
+        }
+        voluntary_count(){
+            # Keep the field as a string; some BusyBox awk builds use
+            # floating-point numbers. Missing or malformed means unavailable.
+            awk '$1=="voluntary_ctxt_switches:" {
+                     matches++
+                     if(NF==2 && $2 ~ /^(0|[1-9][0-9]*)$/ && length($2)<=18) value=$2
+                 }
+                 END {if(matches==1 && length(value)) printf "%s",value}
+            ' "/proc/$supervisor/status"
+        }
+        active_pair
+        read -r idle_start _ </proc/uptime
+        before=$(voluntary_count)
+        sleep 3
+        after=$(voluntary_count)
+        read -r idle_end _ </proc/uptime
+        active_pair
+        delta=unavailable
+        if test -n "$before" && test -n "$after" && test "$after" -ge "$before"; then
+            delta=$((after-before))
+        fi
+        echo "P9-07 DDNS idle origin=$1 start_s=$idle_start end_s=$idle_end voluntary_ctxt_switches_delta=$delta"
         for query in $(seq 1 64); do
             status_reply=$(printf ddns:status | /api)
             case "$status_reply" in
