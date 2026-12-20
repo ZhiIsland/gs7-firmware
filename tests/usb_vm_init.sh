@@ -103,7 +103,86 @@ case "$rc:$list" in
     '2:{"ok":false,"error":"usage"}') echo 'SKIP picker: legacy CLI' ;;
     *) echo 'Unexpected picker response'; exit 1 ;;
 esac
-echo "$ID" > "$M/.gs7-volume-id"
+# Drive the optional SDK bridge, consuming each picker snapshot once.
+volume_job(){
+    response=$(printf 'volume:%s' "$1" | /api)
+    ticket=$(echo "$response" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
+    test "${#ticket}" = 32
+    for attempt in $(seq 1 160); do
+        result=$(printf 'volume:poll %s' "$ticket" | /api)
+        case "$result" in *'"state":"running"'*) sleep .2 ;; *) return ;; esac
+    done
+    exit 1
+}
+picker_job(){
+    volume_job "$1"
+    echo "$result" | grep -qF "$2"
+    printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+}
+marker="$M/.gs7-volume-id"
+empty='{"ok":true,"state":"ready","devices":[]}'
+rc=0
+list=$("$V" candidates) || rc=$?
+if test "$rc:$list" = '2:{"ok":false,"error":"usage"}'; then
+    echo 'SKIP first-use registration: legacy CLI'
+    echo "$ID" > "$marker"
+else
+    test "$rc" = 0
+    test "$picker" = yes
+    mount_id=$(awk -v m="$M" '$5==m{print $1}' /proc/self/mountinfo)
+    test "$mount_id" -gt 0
+    candidate=$(printf '{"label":"fixture","device":"%s","mountId":%s,"freeKiB":' "$D" "$mount_id")
+    echo "$list" | grep -qF "$candidate"
+    test ! -e "$marker"
+    reject_registration(){
+        code=0
+        rejected=$("$V" register "$M" "$1" "$2") || code=$?
+        test "$code:$rejected" = '1:{"ok":false,"error":"denied"}'
+    }
+    # A scan grants no authority to write when the disk has since changed.
+    echo keep > "$M/existing"
+    test "$("$V" candidates)" = "$empty"
+    reject_registration "$D" "$mount_id"
+    test "$(cat "$M/existing")" = keep
+    test ! -e "$marker"
+    rm "$M/existing"
+    if test -d "$M/lost+found"; then
+        echo recovered > "$M/lost+found/entry"
+        test "$("$V" candidates)" = "$empty"
+        reject_registration "$D" "$mount_id"
+        test "$(cat "$M/lost+found/entry")" = recovered
+        test ! -e "$marker"
+        rm "$M/lost+found/entry"
+    fi
+    mount -o remount,ro "$M"
+    test "$("$V" candidates)" = "$empty"
+    reject_registration "$D" "$mount_id"
+    mount -o remount,rw "$M"
+    reject_registration "$D" "$((mount_id+1))"
+    reject_registration 9:999 "$mount_id"
+    test ! -e "$marker"
+    if test -x /api; then
+        # A CLI scan cannot authorize a web request.
+        printf 'volume:register fixture %s %s' "$D" "$mount_id" | /api | grep -qF '"ok":false'
+        picker_job candidates "$candidate"
+        test ! -e "$marker"
+        volume_job "register fixture $D $mount_id"
+    else
+        result=$("$V" register "$M" "$D" "$mount_id")
+    fi
+    echo "$result" | grep -qF '"state":"ready"'
+    ID=$(cat "$marker")
+    test "${#ID}" = 32
+    case "$ID" in *[!0-9a-f]*) exit 1 ;; esac
+    test "$(stat -c '%s:%u:%h' "$marker")" = 33:0:1
+    test "$(stat -c %a "$marker")" = 600
+    original_marker=$(stat -c %i "$marker")
+    test "$("$V" candidates)" = "$empty"
+    reject_registration "$D" "$mount_id"
+    test "$(stat -c %i "$marker")" = "$original_marker"
+    test "$(cat "$marker")" = "$ID"
+    echo 'PASS manual USB registration, nonempty and read-only refusal, binding checks, stable marker'
+fi
 mount -o remount,ro "$M"
 if test "$picker" = yes; then
     test "$("$V" devices)" = '{"ok":true,"state":"ready","devices":[]}'
@@ -132,31 +211,15 @@ operate(){
         echo "$result" | grep -qF "$3"
         return
     fi
-    result=$(printf '%s' "volume:$1 fixture $D $ID $2" | /api)
-    job=$(echo "$result" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
-    test "${#job}" = 32
-    for attempt in $(seq 1 160); do
-        result=$(printf '%s' "volume:poll $job" | /api)
-        case "$result" in
-            *'"state":"running"'*) sleep .2 ;;
-            *) echo "$1 $result"; echo "$result" | grep -qF "$3"; return ;;
-        esac
-    done
-    exit 1
+    volume_job "$1 fixture $D $ID $2"
+    echo "$1 $result"
+    echo "$result" | grep -qF "$3"
 }
 if test "$picker" = yes; then
     disk=$(printf '{"label":"fixture","device":"%s","marker":"%s","freeKiB":' "$D" "$ID")
     "$V" devices | grep -qF "$disk"
     if test -x /api; then
-        response=$(printf volume:devices | /api)
-        ticket=$(echo "$response" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
-        test "${#ticket}" = 32
-        for attempt in $(seq 1 50); do
-            result=$(printf 'volume:poll %s' "$ticket" | /api)
-            case "$result" in *'"state":"running"'*) sleep .2 ;; *) break ;; esac
-        done
-        echo "$result" | grep -qF "$disk"
-        printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+        picker_job devices "$disk"
     fi
     echo 'PASS manual USB picker, unmarked and read-only skipped, exact identity'
 fi
