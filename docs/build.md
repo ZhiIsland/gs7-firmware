@@ -84,3 +84,5 @@ GS7_VOLUME=gs7-58624-p1-01 GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_
 检查新版服务状态时，日志须包含 `PASS DDNS settings`，旧版的跳过提示不能作为证据。还需核对三行 `DDNS memory internal`、一行 `DDNS memory usb` 及 `GS7_VM_PASS`。测试只在断网来宾内读取专用身份进程的常驻内存与峰值。进程退出后对应文件可能消失，逐项读取并要求系统初始进程可见、运行时只有一个客户端、停止后不再观察到客户端。不能凭启动时读数推算联网长期占用。
 
 单盘虚拟内存检查使用 256 MiB 虚拟盘，在来宾里顺序创建和删除各档交换文件。每版日志均须包含 16、32、64、128 MiB 四条 `PASS swap-info`、四条 `verified 4194304 bytes` 和最终的 `GS7_VM_PASS`。每档检查启停前后与换页后的状态。旧镜像跳过单盘信息检查时，仅执行原有 16 MiB 换页流程。来宾使用虚拟设备，宿主不启用交换区。
+
+P9-06 每版还要检查 `PASS direct DDNS status internal` 和 `PASS direct DDNS status usb-unmounted` 各一次。仅在临时虚拟机内移走辅助程序，内置启动和外置启动后正常卸载虚拟盘各查询 64 次。检查同一客户端及监管进程、前后文件描述符数量、响应格式和恢复后的停止操作。旧版的 SKIP 不计入结果。不要在真实路由器上移动系统文件。
