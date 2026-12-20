@@ -82,7 +82,8 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     echo "/modules/$base" >>root/load
   done
   (cd root; find . | cpio -o -H newc >/tmp/initrd)
-  truncate -s 160M usb.img
+  # Leave room for a 128 MiB swap file, 64 MiB reserve and ext4 overhead.
+  truncate -s 256M usb.img
   mkfs.ext4 -q -b 4096 -F usb.img
   timeout 120 qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m 384M \
     -nodefaults -nographic -monitor none -serial stdio -no-reboot -nic none \

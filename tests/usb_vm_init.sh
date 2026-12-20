@@ -552,31 +552,89 @@ MOCK
 else
     echo 'SKIP P6-08 USB DDNS: no client fixture or older volume helper'
 fi
-operate swap-prepare 16 '"state":"ready"'
-operate swap-on 16 '"state":"active"'
-cat /proc/swaps
-awk 'NR==2 && $1=="/tmp/mnt/fixture/gs7-plugins/gs7-swap/swap-v1" && $2=="file" && $3==16380 {ok=1}END{exit !ok || NR!=2}' /proc/swaps
-"$V" status | grep '"activeSwaps":1'
-if test -x /api; then
-    printf volume:status | /api | grep '"activeSwaps":1'
-    operate swap-remove 16 '"error":"active"'
-fi
-if "$V" swap-remove "$M" "$D" "$ID" 16; then exit 1; fi
+# Read-only snapshots must match this particular volume, independently
+# of the system-wide counters. Only an exact legacy response may skip.
+swap_path="$M/gs7-plugins/gs7-swap/swap-v1"
+rc=0
+probe=$("$V" swap-info "$M" "$D" "$ID") || rc=$?
+case "$rc:$probe" in
+    '0:{"ok":true,"state":"absent","sizeMiB":0}') swap_info=yes; sizes='16 32 64 128' ;;
+    '2:{"ok":false,"error":"usage"}') swap_info=no; sizes=16; echo 'SKIP swap-info: legacy CLI' ;;
+    *) echo 'Unexpected swap-info response'; exit 1 ;;
+esac
+check_swap(){
+    if test "$swap_info" = no; then return 0; fi
+    wanted=$(printf '{"ok":true,"state":"%s","sizeMiB":%s}' "$1" "$2")
+    # Preserve the final newline across command substitution.
+    actual=$("$V" swap-info "$M" "$D" "$ID" && printf .)
+    test "$actual" = "$(printf '%s\n.' "$wanted")"
+    if test -x /api; then
+        volume_job "swap-info fixture $D $ID"
+        test "$result" = "$wanted"
+        printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+    fi
+}
+reject_swap_info(){
+    rc=0
+    actual=$("$V" swap-info "$M" "$D" "$1") || rc=$?
+    test "$rc:$actual" = '1:{"ok":false,"error":"denied"}'
+    if test -x /api; then
+        volume_job "swap-info fixture $D $1"
+        test "$result" = '{"ok":true,"state":"failed","error":"denied"}'
+    fi
+}
+# Ensure the larger disposable disk still rejects an impossible budget.
+if "$V" prepare "$M" "$D" "$ID" too-large 268435456 67108864; then exit 1; fi
+test ! -e "$M/gs7-plugins/too-large"
+check_swap absent 0
+test ! -e "$M/gs7-plugins/gs7-swap"
 mkdir /cg
 mount -t cgroup2 none /cg
 echo +memory >/cg/cgroup.subtree_control
 mkdir /cg/probe
-read_before=$(awk '{print $3}' /sys/block/sda/stat)
-written_before=$(awk '{print $7}' /sys/block/sda/stat)
-/page-test
-read_after=$(awk '{print $3}' /sys/block/sda/stat)
-written_after=$(awk '{print $7}' /sys/block/sda/stat)
-echo "VM block sectors: read=$((read_after-read_before)) written=$((written_after-written_before))"
-test "$read_after" -gt "$read_before"
-test "$written_after" -gt "$written_before"
-operate swap-off 16 '"state":"inactive"'
-"$V" status | grep '"activeSwaps":0'
-operate swap-remove 16 '"state":"absent"'
+for mib in $sizes; do
+    operate swap-prepare "$mib" '"state":"ready"'
+    check_swap inactive "$mib"
+    if test "$swap_info" = yes && test "$mib" = 16; then
+        # Modify only the disposable, inactive file. Reject a bad signature
+        # without rewriting it, then restore the original byte before swapon.
+        awk 'END{exit NR!=1}' /proc/swaps
+        printf X | dd of="$swap_path" bs=1 seek=4086 conv=notrunc 2>/dev/null
+        reject_swap_info "$ID"
+        test "$(dd if="$swap_path" bs=1 skip=4086 count=10 2>/dev/null)" = XWAPSPACE2
+        printf S | dd of="$swap_path" bs=1 seek=4086 conv=notrunc 2>/dev/null
+        check_swap inactive "$mib"
+    fi
+    operate swap-on "$mib" '"state":"active"'
+    cat /proc/swaps
+    awk -v path="$swap_path" -v kib="$((mib*1024-4))" 'NR==2 && $1==path && $2=="file" && $3==kib {ok=1}END{exit !ok || NR!=2}' /proc/swaps
+    "$V" status | grep '"activeSwaps":1'
+    check_swap active "$mib"
+    if test "$swap_info" = yes; then reject_swap_info wrong-volume-1234; fi
+    if test -x /api; then
+        printf volume:status | /api | grep '"activeSwaps":1'
+        operate swap-remove "$mib" '"error":"active"'
+    fi
+    if "$V" swap-remove "$M" "$D" "$ID" "$mib"; then exit 1; fi
+    read_before=$(awk '{print $3}' /sys/block/sda/stat)
+    written_before=$(awk '{print $7}' /sys/block/sda/stat)
+    /page-test
+    read_after=$(awk '{print $3}' /sys/block/sda/stat)
+    written_after=$(awk '{print $7}' /sys/block/sda/stat)
+    echo "VM block sectors: read=$((read_after-read_before)) written=$((written_after-written_before))"
+    test "$read_after" -gt "$read_before"
+    test "$written_after" -gt "$written_before"
+    check_swap active "$mib"
+    operate swap-off "$mib" '"state":"inactive"'
+    "$V" status | grep '"activeSwaps":0'
+    check_swap inactive "$mib"
+    operate swap-remove "$mib" '"state":"absent"'
+    check_swap absent 0
+    test ! -e "$swap_path"
+    if test "$swap_info" = yes; then
+        echo "PASS swap-info $mib MiB inactive, active, wrong marker refused, page round trip, inactive and absent"
+    fi
+done
 if test -x /api; then
     printf volume:status | /api | grep '"activeSwaps":0'
     echo "PASS asynchronous center API and kernel swap"
