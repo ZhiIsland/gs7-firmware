@@ -9,6 +9,7 @@ import unittest
 import zlib
 
 import compare_builds as compare
+import check_delivery as delivery
 
 
 def sample(timestamp=1, fit_size=40):
@@ -76,6 +77,31 @@ class ComparisonTests(unittest.TestCase):
             self.assertNotIn('changed-data', json.dumps(actual))
             self.assertTrue(all(row['count'] == 0 for row in
                                 compare.filesystem_diff(before, before).values()))
+
+
+class DeliveryTests(unittest.TestCase):
+    def test_limit(self):
+        delivery.check_size(72376319)
+        for size in (0, 72376320, 72376321):
+            with self.assertRaises(ValueError):
+                delivery.check_size(size)
+
+    def test_dependency_order(self):
+        deps = delivery.dependencies(b'a: b c\nb:\nc:\n')
+        self.assertEqual(delivery.order_changes(deps, dict(deps, a=['c', 'b'])), ['a'])
+        for other in ({}, dict(deps, a=['b']), dict(deps, a=['b', 'b', 'c'])):
+            with self.assertRaises(ValueError):
+                delivery.order_changes(deps, other)
+        with self.assertRaises(ValueError):
+            delivery.dependencies(b'a: b\na: c\n')
+
+    def test_wrong_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'GS7.trx'
+            p.write_bytes(sample())
+            for paths in ([p], [p] * 5):
+                with self.assertRaises(ValueError):
+                    delivery.identify(paths)
 
 
 if __name__ == '__main__':

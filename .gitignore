@@ -62,3 +62,4 @@
 !/tests/test_variant_build.py
 !/docs/recovery.html
 !/tests/recovery_page.cjs
+!/tests/check_delivery.py

@@ -1,0 +1,108 @@
+"""Read-only comparison of the pinned GS7 1aace1b delivery with official 58624."""
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+from compare_builds import digest, header, inspect, tool, filesystem_diff
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from check_recovery import LOCAL_BUILDS, TRX
+
+# GS7 branch in uboot-mtk/include/configs/mt7988.h
+LIMIT = 570 * 124 * 1024
+SAMPLES = {sha: name for sha, name in LOCAL_BUILDS.items() if name.startswith('1aace1b ')}
+KERNEL = 'ff4621f159c13961765ef949ba7ebc11beb2cf1a3821ba135304bb97f4954e1a'
+
+
+def check_size(size):
+    if not 0 < size < LIMIT:
+        raise ValueError('empty image or no space left in reference volume')
+
+
+def identify(paths):
+    expected = {TRX.digest, *SAMPLES}
+    if len(SAMPLES) != 4 or len(paths) != 5:
+        raise ValueError('expected stock and four different samples')
+    found = {}
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('expected regular file')
+        check_size(path.stat().st_size)
+        sha = digest(path.read_bytes())
+        if sha not in expected or sha in found:
+            raise ValueError('unknown or repeated image')
+        found[sha] = path
+    return found
+
+
+def dependencies(data):
+    result = {}
+    for line in data.decode('ascii').splitlines():
+        name, links = line.split(':', 1)
+        if not name or name in result:
+            raise ValueError('invalid module list')
+        result[name] = links.split()
+    return result
+
+
+def order_changes(stock, sample):
+    if stock.keys() != sample.keys() or any(sorted(stock[k]) != sorted(sample[k]) for k in stock):
+        raise ValueError('module dependencies changed')
+    return sorted(k for k in stock if stock[k] != sample[k])
+
+
+def layout(path):
+    fields, fit, tail = header(path.read_bytes())
+    with tempfile.TemporaryDirectory() as tmp:
+        image = Path(tmp) / 'fit'
+        image.write_bytes(fit)
+        config = '/configurations/config-1'
+        refs = tool('fdtget', image, '/configurations', 'default',
+                    config, 'kernel', config, 'fdt', config, 'ramdisk').splitlines()
+        if refs != [b'config-1', b'kernel-1', b'fdt-1', b'rootfs-1']:
+            raise ValueError('unexpected FIT references')
+        fields['fit_addresses'] = tool('fdtget', '-t', 'x', image,
+                                       '/images/kernel-1', 'load', '/images/kernel-1', 'entry')
+        root = Path(tmp) / 'root.sqfs'
+        tool('dumpimage', '-T', 'flat_dt', '-p', '2', '-o', root, image)
+
+        def read(name):
+            return tool('unsquashfs', '-cat', root, 'lib/modules/5.4.281/' + name)
+
+        deps = dependencies(read('modules.dep'))
+        for module in ('cfg80211.ko', 'dupvif.ko', 'extra/bled.ko'):
+            tags = re.findall(rb'vermagic=([^\0]+)', read(module))
+            if tags != [b'5.4.281 SMP mod_unload aarch64']:
+                raise ValueError('unexpected module version')
+    return deps, (tuple(fields[k] for k in ('load', 'entry', 'os', 'arch', 'type',
+                                     'compression', 'name_sha256', 'fit_addresses')), digest(tail))
+
+
+def main(paths):
+    files = identify(paths)
+    stock = files[TRX.digest]
+    stock_deps, reference = layout(stock)
+    official, original = inspect(stock)
+    print('58624', 'bytes', official['bytes'], 'remaining', LIMIT - official['bytes'])
+    for sha, label in SAMPLES.items():
+        path = files[sha]
+        record, tree = inspect(path)
+        parts = record['components']
+        deps, metadata = layout(path)
+        changes = order_changes(stock_deps, deps)
+        if record['sha256'] != sha or metadata != reference:
+            raise ValueError('image or boot metadata changed')
+        if parts['fdt-1'] != official['components']['fdt-1'] or parts['kernel-1']['sha256'] != KERNEL:
+            raise ValueError('unexpected device tree or local kernel')
+        diff = filesystem_diff(original, tree)
+        changed = sorted(p for p in original.keys() & tree.keys()
+                         if original[p][0] != tree[p][0] and p.startswith('lib/modules/'))
+        print(label, 'bytes', record['bytes'], 'remaining', LIMIT - record['bytes'],
+              {k: v['count'] for k, v in diff.items()}, 'module differences', changed,
+              'dependency entries', len(deps), 'order changes', changes)
+    print('Offline comparison only. Device acceptance and recovery untested.')
+
+
+if __name__ == '__main__':
+    main([Path(arg) for arg in sys.argv[1:]])
