@@ -33,6 +33,7 @@ jobs:
           python3 -B tests/router_benchmark.py memory-test
           python3 -B tests/test_network_sample.py
           python3 -B tests/test_benchmark_compare.py
+          python3 -B tests/dns_recovery.py
           python3 -B tools/test_classify_baselines.py
       - name: Check recovery references and synthetic rejection cases
         run: |
