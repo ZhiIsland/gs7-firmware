@@ -131,6 +131,64 @@ def compare(before, after):
     return f'{"metric":22} {"before":>12} {"after":>12} {"after-before":>12}\n' + '\n'.join(rows)
 
 
+def series(paths, other=()):
+    """Compare distributions of per-round measurements, never pool percentiles."""
+    if len(paths) < 3 or (other and len(other) != len(paths)):
+        raise ValueError('need at least three rounds in each matched group')
+    files = [*paths, *other]
+    if len({(s.st_dev, s.st_ino) for s in map(Path.stat, files)}) != len(files):
+        raise ValueError('a report was used twice')
+    reports = [json.loads(path.read_bytes()) for path in files]
+    profile = reports[0]['profile']
+    count = profile['samples']
+    if (type(count) is not int or not 3 <= count <= 60 or
+            type(profile['port']) is not int or not 1 <= profile['port'] <= 65535 or
+            type(profile['iperf3']) is not bool or type(profile['tls']) is not bool):
+        raise ValueError('invalid sampling profile')
+    codes = []
+    for report in reports:
+        compare(reports[0], report)
+        hits = report['http_codes']
+        if any(not re.fullmatch('[1-5][0-9]{2}', code) or type(n) is not int or n <= 0
+               for code, n in hits.items()):
+            raise ValueError('invalid HTTP counts')
+        total = sum(hits.values())
+        metrics = report['metrics']
+        if (total > count or metrics['http_failure_pct'] != round(100*(count-total)/count, 4)
+                or metrics['ping_loss_pct'] is None or metrics['ping_loss_pct'] > 100):
+            raise ValueError('invalid failure rate')
+        for prefix, received in [('http', bool(total)), ('ping', metrics['ping_loss_pct'] < 100)]:
+            if any((metrics[prefix+suffix] is not None) != received for suffix in ('_p50_ms', '_p95_ms')):
+                raise ValueError('inconsistent latency')
+        if any((metrics[key] is not None) != profile['iperf3'] for key in METRICS[-2:]):
+            raise ValueError('inconsistent throughput')
+        codes.append(hits)
+    rows = [f'{len(paths)} rounds, {count} samples per round, median [min, max]']
+    if any(hits != codes[0] for hits in codes):
+        rows.append('WARNING: HTTP responses differ by round. Inspect status counts before comparing.')
+    if any(int(code) >= 400 for hits in codes for code in hits):
+        rows.append('WARNING: HTTP errors present. Timing includes error responses.')
+    rows.append(f'{"metric":22} {"before":>34}' + (f' {"after":>34} {"delta":>12}' if other else ''))
+    for key in METRICS:
+        line = f'{key:22}'
+        medians = []
+        for group in (reports[:len(paths)], reports[len(paths):]):
+            if not group:
+                continue
+            values = [r['metrics'][key] for r in group if r['metrics'][key] is not None]
+            if len(values) == len(group):
+                mid = statistics.median(values)
+                cell = f'{mid:.4f} [{min(values):.4f}, {max(values):.4f}]'
+                medians.append(mid)
+            else:
+                cell = f'n/a ({len(values)}/{len(group)})'
+            line += f' {cell:>34}'
+        if other:
+            line += f' {medians[1]-medians[0]:12.4f}' if len(medians) == 2 else '          n/a'
+        rows.append(line)
+    return '\n'.join(rows)
+
+
 def save(path, result):
     with path.open('x', encoding='utf-8') as f:
         json.dump(result, f, indent=2, allow_nan=False)
@@ -186,6 +244,35 @@ def self_test():
             raise AssertionError('overwrote existing result')
         text = path.read_text()
         assert '127.0.0.1' not in text and 'secret' not in text
+        group = [Path(folder) / f'round-{i}.json' for i in range(6)]
+        for i, file in enumerate(group):
+            sample = json.loads(text)
+            sample['metrics']['ping_jitter_ms'] = [1, 3, 9, 5, 7, 8][i]
+            save(file, sample)
+        summary = series(group[:3], group[3:])
+        assert '3.0000 [1.0000, 9.0000]' in summary and '7.0000 [5.0000, 8.0000]' in summary
+        assert next(line for line in summary.splitlines() if line.startswith('ping_jitter')).endswith('4.0000')
+        assert 'n/a (0/3)' in series(group[:3])
+        for left, right in [(group[:2], []), (group[:3], group[:3]), (group[:3], group[3:5])]:
+            try:
+                series(left, right)
+            except ValueError:
+                continue
+            raise AssertionError('invalid series accepted')
+        changed = json.loads(text)
+        changed['http_codes'] = {'500': 3}
+        changed['metrics']['ping_jitter_ms'] = None
+        group[-1].write_text(json.dumps(changed))
+        partial = series(group[:3], group[3:])
+        assert 'n/a (2/3)' in partial and 'HTTP errors' in partial and 'responses differ' in partial
+        changed['http_codes'] = {'500': 1}
+        group[-1].write_text(json.dumps(changed))
+        try:
+            series(group[:3], group[3:])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('inconsistent status counts accepted')
         after = json.loads(text)
         after['metrics']['ping_loss_pct'] = 25
         assert compare(result, after).splitlines()[1].endswith('25.0000')
@@ -196,7 +283,7 @@ def self_test():
             pass
         else:
             raise AssertionError('incompatible results accepted')
-    print('PASS loopback HTTP and ping, synthetic loss, jitter, throughput, privacy and comparison')
+    print('PASS loopback HTTP and ping, synthetic loss, jitter, throughput, privacy, comparison and repeated rounds')
 
 
 def main():
@@ -213,6 +300,9 @@ def main():
     diff = cmds.add_parser('compare', help='compare two local reports')
     diff.add_argument('before', type=Path)
     diff.add_argument('after', type=Path)
+    batch = cmds.add_parser('series', help='summarize at least three rounds and optionally compare equal groups')
+    batch.add_argument('--before', nargs='+', type=Path, required=True)
+    batch.add_argument('--after', nargs='+', type=Path, default=[])
     args = cli.parse_args()
     try:
         if args.action == 'measure':
@@ -226,6 +316,8 @@ def main():
             result = measure(args.router, port, args.https, args.samples, args.iperf_peer)
             save(args.output, result)
             print(json.dumps(result, allow_nan=False))
+        elif args.action == 'series':
+            print(series(args.before, args.after))
         elif args.action == 'compare':
             print(compare(json.loads(args.before.read_bytes()), json.loads(args.after.read_bytes())))
         else:

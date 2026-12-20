@@ -22,14 +22,17 @@ if [[ -n ${GS7_VOLUME:-} ]]; then
   stage=$(mktemp -d "$PWD/out/vm-api.XXXXXX")
   trap 'rm -rf "$stage"' EXIT
   docker run "${opts[@]}" --platform linux/amd64 --tmpfs /tmp:rw,nosuid,nodev,size=64m \
-    -v "$GS7_VOLUME:/work:ro" -v "$PWD/center/src:/src:ro" -v "$PWD/tests/usb_vm_api.c:/api.c:ro" \
+    -v "$GS7_VOLUME:/work:ro" -v "$PWD/center/src:/src:ro" -v "$PWD/center/tests/child_fds.c:/child_fds.c:ro" -v "$PWD/tests/usb_vm_api.c:/api.c:ro" \
     -w /work/src/asuswrt/release/src-mtk-7988_7990/router -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 \
     gs7-58624:deps sh -ec '
       /opt/openwrt-gcc840_musl.aarch64/bin/aarch64-openwrt-linux-musl-gcc -Os -Wall -Werror \
         -I/src -Iopenssl/include -Lopenssl /api.c -lcrypto -o /tmp/api >&2
-      cat /tmp/api
-    ' >"$stage/api"
-  api=(-v "$stage/api:/api:ro")
+      /opt/openwrt-gcc840_musl.aarch64/bin/aarch64-openwrt-linux-musl-gcc -Os -Wall -Werror \
+        /child_fds.c -o /tmp/fd-test >&2
+      grep -aq /proc/self/fd /tmp/fd-test
+      tar -C /tmp -cf - api fd-test
+    ' >"$stage/probes.tar"
+  api=(-v "$stage/probes.tar:/probes.tar:ro")
 fi
 docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   -v "$1:/input.trx:ro" -e EXPECTED="$2" gs7-58624:audit sh -ec '
@@ -49,7 +52,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   cd /tmp
   mkdir -p root/bin root/dev root/proc root/sys root/tmp root/modules
   tar xf - -C root
-  if test -s /api; then cp /api root/api; chmod 500 root/api; fi
+  if test -f /probes.tar; then tar xf /probes.tar -C root api fd-test; chmod 500 root/api root/fd-test; fi
   cc -std=c11 -Wall -Wextra -Werror -static -Os /probe.c -o root/page-test
   cc -std=c11 -Wall -Wextra -Werror -static -Os /ubi.c -o root/mkvol-test
   if test -f /ddns.tar.gz; then

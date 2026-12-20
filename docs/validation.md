@@ -146,3 +146,20 @@ GS7_DDNS_ARCHIVE=/absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz \
 | compact | 67,714,528 | `d1f99d4d1471f8f588116a0d0242562a7e3e70826bfa487ad63adc3b9e1b9835` |
 
 两版在来宾系统中均通过七项异步任务、活动交换文件拒删、停用后模拟掉盘及 DDNS-Go 三轮立即清除。每次各写出、读入 1,024 页，虚拟盘读写各 8,192 个扇区，4 MiB 回读一致。
+
+## P9-02 子进程启动与多轮性能对照
+
+[固件 d80b2f1](https://github.com/ZhiIsland/gs7-firmware/commit/d80b2f1) 固定[中心 4da7181](https://github.com/ZhiIsland/gs7-center/commit/4da7181)，沿用 58624 基线。内存诊断、存储任务及 DDNS-Go 的子进程在不支持 close_range 的内核上按实际打开项清理文件描述符。保留标准流和任务句柄。[中心仓记录](https://github.com/ZhiIsland/gs7-center/blob/4da7181/handbook/architecture/overview.md#p9-02-子进程文件描述符)包含 ARM64 容器的 CPU 时间对照，仅代表关闭步骤。[中心 CI](https://github.com/ZhiIsland/gs7-center/actions/runs/50578511682)和[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50578511055)通过。
+
+按 P6-07 方式设置 GS7_VOLUME 启用 SDK 测试入口时，另编译并执行仅供来宾系统使用的文件描述符测试。检查降低软上限前打开的高位描述符和保留项。测试程序不写入路由器镜像。实机性能对照使用[多轮采样工具](benchmark.md)，切勿将虚拟机 CPU 时间当作设备收益。
+
+[中心 e065984](https://github.com/ZhiIsland/gs7-center/commit/e065984) 仅增加测试和文档，不改变镜像程序。上一个中心版本 31dc7d7 的断网 DNSPod 测试观察到约 300 秒后自动重试、地址不变时不重复写入、地址变化后更新。详情见[默认轮询记录](https://github.com/ZhiIsland/gs7-center/blob/e065984/handbook/reference/build.md#p7-10-默认轮询间隔)。未验证真实域名。
+
+两种布局并行打包约 300 秒，含容器创建及启动等待。解包后各 3,160 条路径，四处修改时间不同，内容、类型、链接、权限及属主一致。紧凑布局节省 163,148 字节。
+
+| 布局 | 字节 | 离线样本 SHA-256 |
+|---|---:|---|
+| standard | 67,878,312 | `a242ea24ec52a302bc07baee032ca4f60f7033dfd2cd75e2caac956a44704f07` |
+| compact | 67,715,164 | `6bc23b4cf2e957f18afc1504a226419eff116b478e06792681f742e05ed816ae` |
+
+两版均通过目标 SDK 文件描述符清理和保留项测试、UBIFS 上 DDNS-Go 三轮启停与立即清除、七项存储操作、实际换页与停用后掉盘模拟。各自换入和换出 1,024 页并核对了 4 MiB 数据。来宾为 Linux 6.12，未测试设备 5.4 内核、原厂启动登录链和实机恢复。

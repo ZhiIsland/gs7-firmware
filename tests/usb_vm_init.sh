@@ -11,6 +11,7 @@ mount -t devtmpfs devtmpfs /dev
 exec </dev/console >/dev/console 2>&1
 trap 'echo GS7_VM_FAIL; poweroff -f' EXIT
 uname -a
+if test -x /api; then /fd-test; fi
 V=/usr/sbin/gs7-volume
 M=/tmp/mnt/fixture
 ID=gs7-test-0000000001
