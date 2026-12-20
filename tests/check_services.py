@@ -12,11 +12,11 @@ from uu_off import PROGRAMS
 BASE_SHA = 'd7159150d4abac0030f81ef071c8916d5448373ff2a0e22f01f3268d3c2b993a'
 
 
-def diagnostics(root):
+def diagnostics(root, expanded=False):
     page = (root / 'www/GS7_Center.asp').read_bytes()
     service = (root / 'usr/sbin/httpd').read_bytes()
     for text in ('function trafficRates(', 'function mountSpeed(', 'planResultGS', "postCenter('schedule:'",
-                 "runDiagnostic(signal,'uptime')", 'uptime-1.0.tar.gz', 'diagnosticCancel',
+                 "runDiagnostic(signal,'uptime')", ('uptimeArchive(target)' if expanded else 'uptime-1.0.tar.gz'), 'diagnosticCancel',
                  '/images/New_ui/GT-bg_header_18.png'):
         if text.encode() not in page:
             raise ValueError('missing diagnostics UI: ' + text)
@@ -25,6 +25,20 @@ def diagnostics(root):
                   b'schedule_busy', b'ntp_ready'):
         if token not in service:
             raise ValueError('missing diagnostics handler marker')
+    if expanded:
+        from device_fixtures import payloads
+        payloads(Path(__file__).resolve().parents[1] / 'center', page.decode())
+        for marker in (b'preferencesOpenGS', b'ddnsBootGS', b'uptimeRepairVersion'):
+            if marker not in page:
+                raise ValueError('missing settings or upgrade UI')
+        for marker in (b'upgrade:uptime', b'repair:uptime', b'rollback:uptime',
+                       b'preferences:', b'auto-boot', b'link_internet'):
+            if marker not in service:
+                raise ValueError('missing service marker ' + repr(marker))
+        helper = (root / 'usr/sbin/gs7-ddns-install').read_bytes()
+        for marker in (b'auto-boot', b'auto-enable', b'auto-disable', b'auto-status'):
+            if marker not in helper:
+                raise ValueError('missing auto-start helper operation')
     background = root / 'www/images/New_ui/GT-bg_header_18.png'
     if digest(background.read_bytes()) != 'd01330ebaa02f538028ba5ecceb00bb0ba12cd590108f330520526db0ad44eaa':
         raise ValueError('unexpected speed test asset')
@@ -65,8 +79,8 @@ def main(image, paths):
 
         def sample(root, tree):
             audit(root, tree)
-            if label.startswith('152620d '):
-                diagnostics(root)
+            if label.startswith(('152620d ', '70786f5 ')):
+                diagnostics(root, label.startswith('70786f5 '))
             boundary(base, tree, off, PROGRAMS)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:

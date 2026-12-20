@@ -547,3 +547,34 @@ docker run --rm --pull=never --network none --read-only --cap-drop=ALL --securit
     python3 -B /audit/tests/check_delivery.py "$@"
   '
 ```
+
+## P3 至 P6 诊断设置、双版本恢复与可选自启
+
+[固件 d71a11a](https://github.com/ZhiIsland/gs7-firmware/commit/d71a11a) 固定[中心 70786f5](https://github.com/ZhiIsland/gs7-center/commit/70786f5)。只读复用 P1-01 基线，按上节命令批量打包。以下四份文件仅供离线分析，已加入原厂恢复核对工具的排除清单。
+
+| 选择 | 字节 | 较 152620d 同版增加 | SHA-256 |
+|---|---:|---:|---|
+| 标准保留 UU | 67,922,980 | 6,904 | `d01df7cd6fe80a62a39184e7c2bc12a65f141c5f206ced05c355d82f6da63721` |
+| 紧凑保留 UU | 67,758,268 | 7,360 | `be082698b44deeed0ca14c92c9c7cd54407312e11f179acb217264d3d90caf48` |
+| 标准关闭 UU | 67,919,100 | 6,884 | `43edc9da2230e59e863bf9f02a83562af81a265a7c91ca70f31b57e1f0f692c1` |
+| 紧凑关闭 UU | 67,754,440 | 7,372 | `3e72014ab11cfeb21bd5adcb5321bcfd069d7c1464f34a7793e47a4e26e3b40b` |
+
+四版断网 ARM64 无盘测试均在 SDK 测试接口中完成内存诊断与系统运行时间的安装、拒绝损坏更新、升级、同版修复、分别回退、卸载。模拟 UBIFS 重新挂载后两项显示偏好保持不变，拒绝过期预览和只读写入。原厂 HTTPS 登录、开机时间同步和真实域名仍须实机验收。未运行华硕整机启动链。
+
+本批静态对照另挂载固定中心的两版内存诊断脚本，用于核对两种插件的审核摘要。复查已保存的样本可执行以下命令。
+
+```sh
+docker volume inspect gs7-58624-p1-01 >/dev/null &&
+docker run --rm --pull=never --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=1g --memory=3g --cpus=4 \
+  -v gs7-58624-p1-01:/work:ro -v "$PWD/center/docs/plugins:/audit/center/docs/plugins:ro" -v "$PWD/tests:/audit/tests:ro" -v "$PWD/tools:/audit/tools:ro" \
+  -v "$PWD/out/GS7-1aace1b/recovery-official:/original:ro" \
+  -v "$PWD/out/gs7-58624-p1-01/batch-70786f5f4c16.j1s5KY:/batch:ro" gs7-58624:audit sh -ec '
+    set -- /original/*.trx /batch/*/*.trx
+    python3 -B /audit/tests/check_services.py \
+      /work/src/asuswrt/release/src-mtk-7988_7990/router/aarch64-musl/target.image "$@"
+    python3 -B /audit/tests/check_delivery.py "$@"
+  '
+```
+
+四个样本各通过一次有盘与无盘测试，共八轮。四轮有盘测试逐一验证 16、32、64、128 MiB 交换文件，写出读回 4 MiB，停用后才断开虚拟磁盘。每轮无盘测试均另行确认两插件的版本、修复和设置持久性。原厂与四版样本的启动头、设备树、内核模块和服务入口静态对照通过。已核对每份页面内的两版运行时间归档、设备升级操作以及 DDNS-Go 自启标记。自启时序仅在隔离环境验证。

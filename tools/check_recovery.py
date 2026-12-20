@@ -33,9 +33,13 @@ EXE = Reference(
     "42addb742d88afbdac8fe60b74a7820a6bcf0d9da763ef88cd1fa971e8916c6e",
 )
 LOCAL_BUILDS = {
+    "d01df7cd6fe80a62a39184e7c2bc12a65f141c5f206ced05c355d82f6da63721": "70786f5 标准版离线样本",
     "137a9e1a929cdb92967c89c8f1f73148bb31d6c7792cc740591b782f6200ecd0": "152620d 标准版离线样本",
+    "be082698b44deeed0ca14c92c9c7cd54407312e11f179acb217264d3d90caf48": "70786f5 紧凑版离线样本",
     "14e2f4af8f9cfcdc96c60b64f48775293d6cfffe3c9706b566ac6f7da6f7670f": "152620d 紧凑版离线样本",
+    "43edc9da2230e59e863bf9f02a83562af81a265a7c91ca70f31b57e1f0f692c1": "70786f5 标准关闭 UU版离线样本",
     "bce124ba77dc06087350cbb10fed04cad9b2bf828924cd960eac614d186fca16": "152620d 标准关闭 UU版离线样本",
+    "3e72014ab11cfeb21bd5adcb5321bcfd069d7c1464f34a7793e47a4e26e3b40b": "70786f5 紧凑关闭 UU版离线样本",
     "d6a4ea3ce220bf076aaecf834be72cf8a92e83089f7641e8fb2ef8dd795a2dd8": "152620d 紧凑关闭 UU版离线样本",
     "18959fe7fa70c6b5d4bc977f5bb9b841cb3b74005fab62405e7f1fda3b6f1678": "1aace1b 标准版离线样本",
     "521732df1fb28ad5202c0c58803d119c3def79670256280b3a1ebd4f578ef0bf": "1aace1b 紧凑版离线样本",

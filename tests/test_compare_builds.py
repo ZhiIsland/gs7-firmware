@@ -177,11 +177,14 @@ class DeliveryTests(unittest.TestCase):
             delivery.dependencies(b'a: b\na: c\n')
 
     def test_no_cross_batch_mixing(self):
-        a, b = delivery.BATCHES.values()
-        for batch in (a, b):
+        from itertools import combinations
+        for batch in delivery.BATCHES.values():
+            self.assertEqual(len(batch), 4)
             self.assertEqual(delivery.batch_samples([delivery.TRX.digest, *batch]), batch)
-        with self.assertRaises(ValueError):
-            delivery.batch_samples([delivery.TRX.digest, *list(a)[:2], *list(b)[2:]])
+        for a, b in combinations(delivery.BATCHES.values(), 2):
+            for split in (1, 2, 3):
+                with self.assertRaises(ValueError):
+                    delivery.batch_samples([delivery.TRX.digest, *list(a)[:split], *list(b)[split:]])
 
     def test_wrong_delivery(self):
         with tempfile.TemporaryDirectory() as tmp:
