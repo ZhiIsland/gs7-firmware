@@ -42,3 +42,7 @@
 !/tests/stock_memory.sh
 
 !/tests/stock_ddns.sh
+
+!/tools/compact_rootfs.py
+!/tests/compact_rootfs.sh
+!/tests/router_benchmark.py
