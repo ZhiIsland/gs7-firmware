@@ -81,3 +81,5 @@
 !/tools/acceptance.py
 !/tests/dns_reload.py
 !/tests/dns_reload.sh
+!/tools/check_smart_runtime.py
+!/tools/test_check_smart_runtime.py

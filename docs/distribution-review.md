@@ -115,3 +115,20 @@ SmartDNS 官方包为 9,216,268 字节，SHA-256 为 `29dcd8154ea8a21d33ae027bdb
 | gs7-volume | `tools/volume_probe.c` 和 `src/` 下的 `async_memory.h child_fds.h ddns_files.h ddns_spec.h memrun.h package.h volume_cli.h volume_ddns.h volume_devices.h volume_diag.h volume_stats.h volume_swap.h` | 独立程序，核对 libcrypto、运行库和内嵌的诊断脚本。没有引入 Koolshare 安装脚本或程序 |
 
 本批新增核对 [DDNS-Go v6.18.3 的 MIT 声明](https://github.com/jeessy2/ddns-go/blob/v6.18.3/LICENSE)。两份 Linux ARM64 归档中的 LICENSE 内容一致，SHA-256 为 `3ef2066cf37996a75cdeef1d8aec11984f6e2dde1d9efcdb6fe05d63e07337e8`。保留许可文本仍需同时核对所含依赖。中心后续 [8e7d4fd](https://github.com/ZhiIsland/gs7-center/commit/8e7d4fd) 同步了公开市场的授权附件，未改设备程序。原厂文件、修改后的管理程序及整机镜像仍暂缓分发。
+
+## P1-04 SmartDNS 48.5 运行库来源
+
+本轮只核对独立取得的上游包，不改变固件内容或分发范围。[上游发布流程](https://github.com/pymumu/smartdns/blob/2cfe33407d6effb547759c97b775940f0407ff96/.github/workflows/release.yml#L113-L232)指定 [OpenListTeam 2025-06-12](https://github.com/OpenListTeam/musl-compilers/releases/tag/2025-06-12) 的 `aarch64-linux-musl-cross.tgz`，SHA-256 为 `c909817856d6ceda86aa510894fa3527eac7989f0ef6e87b5721c58737a06c38`。[打包脚本](https://github.com/pymumu/smartdns/blob/2cfe33407d6effb547759c97b775940f0407ff96/package/build-pkg.sh#L119-L180)按依赖选取运行库。
+
+用 `python3 -B tools/check_smart_runtime.py smartdns.1.2026.11.20-0147.aarch64-linux-all.tar.gz aarch64-linux-musl-cross.tgz` 核对两份本地文件。工具先核对整包大小和摘要，再在内存逐字节比较指定成员。不会运行工具链或安装程序。实测两个文件都一致。
+
+| 文件 | 字节 | SHA-256 |
+|---|---:|---|
+| libc.so | 937808 | `dba738c9938219a7e9a6887d8a9230ef6f48312c0f49bfd6a2b92a78f45a939e` |
+| libgcc_s.so.1 | 452640 | `75888f6711761ffb9b365b99b71d081576f168262746f3b9224fae2e1a22e139` |
+
+- musl 包含版本字符串 `1.2.2-git-50-gb76f37fd`，可定位到[镜像中的提交及版权说明](https://github.com/ifduyue/musl/blob/b76f37fd5625d038141b52184956fb4b7838e9a5/COPYRIGHT)。需确认补丁并保留完整版权说明。
+- 两库包含 `GCC: (GNU) 11.2.1 20211120`。这只能说明编译器标识。仍缺该工具链的对应构建输入和补丁，不能仅凭相邻版本的 [GCC 运行库例外条款](https://github.com/gcc-mirror/gcc/blob/releases/gcc-11.2.0/COPYING.RUNTIME)判定适用。
+- 发布流程以 no-shared 构建 OpenSSL 3.5.4，SmartDNS 主程序也包含该版本字符串。分发复核应覆盖[该版本的 Apache 2.0 条款](https://github.com/openssl/openssl/blob/openssl-3.5.4/LICENSE.txt)、声明和实际链接输入。
+
+上述对照确认运行库二进制来源，未证明完整对应源码可重建，也没有获得整机组合分发许可。继续由用户从上游获取程序。
