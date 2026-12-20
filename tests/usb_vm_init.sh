@@ -38,6 +38,8 @@ if grep -qw gs7_mode=diskless /proc/cmdline; then
     test -x /api && test -f /client || exit 1
     test ! -e /jffs
     printf status | /api | grep -qF '"jffs":[-1,-1]'
+    restore_error='{"ok":false,"error":"settings_storage"}'
+    test "$(printf 'settings:restore 11111 10101' | /api)" = "$restore_error"
     test ! -e /jffs
     test ! -e /tmp/mnt
     echo "PASS diskless read-only status before internal flash mount"
@@ -313,8 +315,38 @@ if test "$diskless" = yes; then
     test "$direct_status" = yes
     # Only the internal settings remain when an external-only client is missing.
     configure_client
+    restore_digest=$(sha256sum "$config")
+    switches=/jffs/.gs7-center/state
+    check_restore(){
+        case "$1" in
+            10101) enabled='{"monitor":1,"subnet":0,"tools":1,"storage":0,"accel":1}' ;;
+            11111) enabled='{"monitor":1,"subnet":1,"tools":1,"storage":1,"accel":1}' ;;
+            *) exit 1 ;;
+        esac
+        restore_reply=$(printf '%s' "$2" | /api)
+        printf '%s' "$restore_reply" | grep -qF "{\"ok\":true,\"enabled\":$enabled"
+        printf '%s' "$restore_reply" | grep -qF '"settingsRestore":true'
+        test "$(stat -c '%s:%u:%a:%h' "$switches")" = 5:0:600:1
+        test "$(cat "$switches")" = "$1"
+        for staging in /jffs/.gs7-center/.state.restore.*; do test ! -e "$staging"; done
+        test "$(sha256sum "$config")" = "$restore_digest"
+        check_settings ready
+        test ! -e /tmp/mnt
+    }
+    check_restore 10101 'settings:restore 11111 10101'
+    test "$(printf 'settings:restore 11111 11111' | /api)" = '{"ok":false,"error":"settings_conflict"}'
+    check_restore 10101 status
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    check_restore 10101 status
+    printf volume:devices | /api | grep -qF '"error":"volume_rejected"'
+    # The storage switch must not lock the user out of restoring it.
+    check_restore 11111 'settings:restore 10101 11111'
     umount /jffs
     mount -t ubifs -o ro ubi0:jffs /jffs
+    test "$(printf 'settings:restore 11111 10101' | /api)" = "$restore_error"
+    check_restore 11111 status
+    printf '%s' "$restore_reply" | grep -qF '"settingsFreeKiB":-1,"settingsRequiredKiB":-1'
     printf status | /api | grep -qF '"ddnsGo":{"state":"absent","freeKiB":-1'
     printf off:storage | /api | grep -qF '{"ok":false}'
     printf status | /api | grep -qF '"storage":1'
@@ -322,6 +354,8 @@ if test "$diskless" = yes; then
     echo "PASS diskless read-only flash, failed write left storage enabled"
     umount /jffs
     mount -t ubifs ubi0:jffs /jffs
+    check_restore 11111 status
+    echo "PASS settings restore: diskless UBIFS, conflict, disabled storage, remount, read-only and DDNS preservation"
     absent_disk_requests settings-only
     "$ctl" clear
     check_settings missing

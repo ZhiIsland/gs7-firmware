@@ -11,7 +11,11 @@ int main(void){
     size_t n=fread(input,1,sizeof(input),stdin);
     int center=(n==6&&!memcmp(input,"status",6))||
                (n==10&&!memcmp(input,"on:storage",10))||
-               (n==11&&!memcmp(input,"off:storage",11));
+               (n==11&&!memcmp(input,"off:storage",11))||
+               (n==sizeof("settings:restore 11111 10101")-1&&
+                (!memcmp(input,"settings:restore 11111 10101",n)||
+                 !memcmp(input,"settings:restore 11111 11111",n)||
+                 !memcmp(input,"settings:restore 10101 11111",n)));
     if(!center&&(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5))))return 1;
     FILE *body=fmemopen(input,n,"r");
     if(!body)return 1;
