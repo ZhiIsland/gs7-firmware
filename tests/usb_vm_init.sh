@@ -238,20 +238,23 @@ if test -f /smart-archive; then
     if test -x /api; then
         smart_begin check running
         smart_poll absent
-        smart_begin begin receiving
-        printf 'ddns:abort %s' "$smart_job" | /api | grep -qF '"ok":false'
-        smart_offset=0
-        while test "$smart_offset" -lt 9216268; do
-            smart_ack=$({
-                printf 'sdns:chunk %s %s\n' "$smart_job" "$smart_offset"
-                dd if=/smart-archive bs=131072 skip="$((smart_offset/131072))" count=1 2>/dev/null
-            } | /api)
-            smart_offset=$((smart_offset+131072))
-            if test "$smart_offset" -gt 9216268; then smart_offset=9216268; fi
-            test "$smart_ack" = "$(printf '{"ok":true,"state":"receiving","received":%s}' "$smart_offset")"
-        done
-        printf 'sdns:commit %s' "$smart_job" | /api | grep -qF '"state":"running"'
-        smart_poll installed
+        smart_upload(){
+            smart_begin "$1" receiving
+            printf 'ddns:abort %s' "$smart_job" | /api | grep -qF '"ok":false'
+            smart_offset=0
+            while test "$smart_offset" -lt 9216268; do
+                smart_ack=$({
+                    printf 'sdns:chunk %s %s\n' "$smart_job" "$smart_offset"
+                    dd if=/smart-archive bs=131072 skip="$((smart_offset/131072))" count=1 2>/dev/null
+                } | /api)
+                smart_offset=$((smart_offset+131072))
+                if test "$smart_offset" -gt 9216268; then smart_offset=9216268; fi
+                test "$smart_ack" = "$(printf '{"ok":true,"state":"receiving","received":%s}' "$smart_offset")"
+            done
+            printf 'sdns:commit %s' "$smart_job" | /api | grep -qF '"state":"running"'
+            smart_poll "$2"
+        }
+        smart_upload begin installed
     else
         test "$("$smart_ctl" install </smart-archive)" = '{"ok":true,"state":"installed"}'
     fi
@@ -350,6 +353,20 @@ if test -f /smart-archive; then
             trap 'echo GS7_VM_FAIL; poweroff -f' EXIT
             rm /etc/resolv.conf
             echo 'PASS E3b SmartDNS trial, loopback-only sockets, unchanged resolver fixture, stop and cleanup'
+        fi
+        if grep -aq repairable "$smart_ctl"; then
+            chmod 600 "$smart_dir/libgcc_s.so.1"
+            printf X | dd of="$smart_dir/libgcc_s.so.1" bs=1 count=1 conv=notrunc 2>/dev/null
+            chmod 400 "$smart_dir/libgcc_s.so.1"
+            smart_begin check running
+            smart_poll repairable
+            smart_upload begin-repair repaired
+            umount /jffs
+            mount -t ubifs ubi0:jffs /jffs
+            smart_begin check running
+            smart_poll verified
+            for f in /jffs/.gs7-center/.smartdns-*; do test ! -e "$f"; done
+            echo 'PASS P4 SmartDNS same-version repair, UBIFS exchange and remount'
         fi
         smart_begin remove running
         smart_poll absent
@@ -451,7 +468,7 @@ if test -f /client; then
         for query in $(seq 1 64); do
             status_reply=$(printf ddns:status | /api)
             case "$status_reply" in
-                '{"ok":true,"state":"running","dnsVerified":false,"activity":'[0-5]',"lastSuccess":0}') ;;
+                '{"ok":true,"state":"running","dnsVerified":false,"startSource":"manual","retries":0,"activity":'[0-5]',"lastSuccess":0}') ;;
                 *) echo "Unexpected $1 DDNS socket reply at query $query"; exit 1 ;;
             esac
         done
@@ -503,7 +520,13 @@ if test -f /client; then
         done
         sleep 1
         client_memory stopped
-        check_settings ready
+        if test "$1" = internal; then
+            expired='{"ok":true,"state":"stopped","dnsVerified":false,"settings":"ready","startSource":"manual","retries":2,"exitReason":"exhausted"}'
+            test "$("$ctl" status)" = "$expired"
+            if test -x /api; then test "$(printf ddns:status | /api)" = "$expired"; fi
+        else
+            check_settings ready
+        fi
         test "$(sha256sum "$settings")" = "$original"
         echo "PASS bounded restart $1: two replacements, stable supervisor handles, stopped after third exit, settings preserved"
     )

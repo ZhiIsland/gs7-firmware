@@ -148,6 +148,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     grep -q "^PASS E3a SmartDNS UBIFS" result
     if test -f /probes.tar; then
       grep -q "^PASS E3a sdns API" result
+      if grep -aq repairable root/usr/sbin/gs7-smart-install; then grep -q "^PASS P4 SmartDNS" result; fi
       if test -f root/usr/sbin/gs7-smart-service; then
         grep -q "^PASS E3b SmartDNS trial" result
         if grep -aq filter-status root/usr/sbin/gs7-smart-service; then grep -q "^PASS E3c2" result; fi
