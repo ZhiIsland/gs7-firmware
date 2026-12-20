@@ -48,3 +48,9 @@
 [固件 61369cc](https://github.com/ZhiIsland/gs7-firmware/commit/61369cc) 固定[中心 0550e30](https://github.com/ZhiIsland/gs7-center/commit/0550e30)，使用上文 P1-02 空源码卷生成的 58624 基线。本地集成镜像 SHA-256 为 `94c62d798fa1f428f8981124ca7b739329e446884132e85670213114eb5e935a`。用 `tests/compare_builds.py` 比较同一次基线和集成镜像，内核、设备树、尾部一致，根文件系统新增 8 条路径，修改 httpd、菜单和样式，未删除文件或更改既有权限和属主。另有 3 个目录只改变了时间戳。
 
 镜像比构建检查使用的 linux 卷上限小 4,525,536 字节。此处只记录本地离线结果。[云端任务](https://github.com/ZhiIsland/gs7-firmware/actions/runs/50563567803) 独立构建，具体结果以该次运行记录为准。实机启动、文件系统写入和恢复仍须单独验证。
+
+## 内存诊断升级与回退
+
+[固件 4a75a44](https://github.com/ZhiIsland/gs7-firmware/commit/4a75a44) 固定[中心 dba73d8](https://github.com/ZhiIsland/gs7-center/commit/dba73d8)。仅更新中心指针及快速检查时，[固件检查](https://github.com/ZhiIsland/gs7-firmware/actions/runs/50564463740) 用时 11 秒，未触发新一轮整机编译。复用 P1-02 的 58624 基线，本地执行 `bash build.sh` 用时 51.855 秒，包含接口构建、重新打包和镜像检查。耗时为单次记录。
+
+本地样本 SHA-256 为 `45be66affa072808ec0eba0469a444cc4aaee0c8f50ba267cdb7ca89ec431db6`，比 linux 卷上限小 4,523,816 字节。对照原厂基线，仅根文件系统组件发生变化，新增 8 条路径，修改 httpd、菜单和样式，未删除文件或改变既有权限和属主。打包导出的管理页面通过模拟后台测试，ARM64 隔离测试通过安装 1.0、升级 1.1、运行、回退和卸载。尚未实机刷写或验证断电恢复。
