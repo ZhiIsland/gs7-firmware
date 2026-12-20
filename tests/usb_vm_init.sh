@@ -55,6 +55,50 @@ if test -f /client; then
             test "$api_status" = "$want_status"
         fi
     }
+    # Only the SDK probe identifies direct status support. The installer
+    # itself contains this socket name even in legacy images.
+    direct_status=no
+    if test -x /api && tr '\000' '\n' </api | grep -qF 'gs7.ddns.v1'; then
+        direct_status=yes
+    else
+        echo 'SKIP direct DDNS status: legacy or absent SDK bridge'
+    fi
+    check_direct_status() (
+        set -eu
+        test "$direct_status" = yes || exit 0
+        # Run only inside this disposable initramfs. Rename the helper on
+        # the same filesystem and restore it before any stop or clear.
+        test ! -e "$ctl.hidden"
+        mv "$ctl" "$ctl.hidden"
+        trap 'mv "$ctl.hidden" "$ctl"' EXIT
+        test ! -e "$ctl"
+        # Record the same live client and its supervising parent throughout.
+        # Do not print responses or the temporary configuration.
+        client=$(awk 'BEGIN{
+          for(i=1;i<ARGC;i++){
+            file=ARGV[i]
+            while((getline < file)>0)
+              if($1=="Uid:" && $2==48731 && $3==48731){print file; n++}
+            close(file)
+          }
+          exit (n!=1)
+        }' /proc/[0-9]*/status)
+        supervisor=$(awk '$1=="PPid:"{print $2}' "$client")
+        test "$supervisor" -gt 1
+        handles=$(ls -1 "/proc/$supervisor/fd" | wc -l)
+        test "$handles" -gt 0
+        for query in $(seq 1 64); do
+            status_reply=$(printf ddns:status | /api)
+            case "$status_reply" in
+                '{"ok":true,"state":"running","dnsVerified":false,"activity":'[0-5]',"lastSuccess":0}') ;;
+                *) echo "Unexpected $1 DDNS socket reply at query $query"; exit 1 ;;
+            esac
+        done
+        test ! -e "$ctl"
+        test "$(awk '$1=="PPid:"{print $2}' "$client")" = "$supervisor"
+        test "$(ls -1 "/proc/$supervisor/fd" | wc -l)" = "$handles"
+        echo "PASS direct DDNS status $1: 64 SDK queries, helper absent, stable client and supervisor descriptor count"
+    )
     # Only the test client runs as 48731 in this isolated guest. Read the
     # process high-water mark, not VmPeak (virtual address space).
     client_memory(){
@@ -145,12 +189,14 @@ CONFIG
         sleep 1
         "$ctl" status | grep '"state":"running"'
         client_memory internal
+        if test "$round" = 1; then check_direct_status internal; fi
         awk '$4=="0A"{exit 1}' /proc/net/tcp /proc/net/tcp6
         if response=$("$ctl" remove); then exit 1; fi
         echo "$response" | grep '"error":"busy"'
-        # No delay or retry between stop and clear. Acknowledging stop
-        # must mean the supervisor has already released its shared lock.
+        # Check stopped settings after the direct-status round. Rounds 2
+        # and 3 still clear immediately, with no delay or lock retry.
         "$ctl" stop
+        if test "$round" = 1; then check_settings ready; fi
         "$ctl" clear
         client_memory stopped
         test ! -e /jffs/.gs7-center/ddns-go/service.json
@@ -511,6 +557,7 @@ MOCK
     awk 'END{exit NR!=1}' /proc/swaps
     umount "$M"
     "$ctl" status | grep '"state":"running"'
+    check_direct_status usb-unmounted
     "$ctl" stop
     client_memory stopped
     test ! -e "$internal/client"
