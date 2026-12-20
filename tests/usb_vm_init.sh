@@ -15,6 +15,7 @@ if test -x /api; then /fd-test; fi
 V=/usr/sbin/gs7-volume
 M=/tmp/mnt/fixture
 ID=gs7-test-0000000001
+mount -t tmpfs -o size=32m,mode=1777 tmpfs /tmp
 mkdir -p "$M"
 "$V" status
 test ! -e /dev/sda
@@ -32,7 +33,28 @@ mount -t ubifs ubi0:jffs /jffs
 "$V" status
 if test -f /client; then
     ctl=/usr/sbin/gs7-ddns-install
-    "$ctl" install </client
+    if test -x /api; then
+        result=$(printf ddns:begin | /api)
+        job=$(echo "$result" | sed -n 's/.*"jobId":"\([a-f0-9]*\)".*/\1/p')
+        test "${#job}" = 32
+        i=0
+        while test "$i" -lt 84; do
+            { printf 'ddns:chunk %s %s\n' "$job" "$((i*131072))"
+              dd if=/client bs=131072 skip="$i" count=1 2>/dev/null
+            } | /api | grep -q '"state":"receiving"'
+            i=$((i+1))
+        done
+        printf 'ddns:commit %s' "$job" | /api | grep -q '"state":"running"'
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 1
+            result=$(printf 'ddns:poll %s' "$job" | /api)
+            case "$result" in *installed*) break;; esac
+        done
+        echo "$result" | grep '"state":"installed"'
+        echo 'PASS DDNS upload via 84 handler requests to UBIFS'
+    else
+        "$ctl" install </client
+    fi
     "$ctl" verify
     configure_client() {
         "$ctl" configure <<'CONFIG'
@@ -58,7 +80,11 @@ CONFIG
         test ! -e /jffs/.gs7-center/ddns-go/service.json
         if test "$round" != 3; then configure_client; fi
     done
-    "$ctl" remove
+    if test -x /api; then
+        printf ddns:remove | /api | grep '"state":"absent"'
+    else
+        "$ctl" remove
+    fi
     test -z "$(ls -A /jffs/.gs7-center/ddns-go)"
     echo "PASS UBIFS offline DDNS lifecycle"
 fi

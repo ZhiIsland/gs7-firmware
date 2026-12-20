@@ -41,7 +41,7 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   tail -c +65 /input.trx > body
   test "$(fdtget -l body /images | tail -1)" = rootfs-1
   dumpimage -T flat_dt -p 2 -o root.sqfs body >/dev/null
-  unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 >/dev/null
+  unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 usr/lib/libz.so.1 >/dev/null
   cd squashfs-root
   sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install >&2
   tar cf - lib usr

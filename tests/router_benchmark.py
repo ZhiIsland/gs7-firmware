@@ -195,11 +195,118 @@ def save(path, result):
         f.write('\n')
 
 
+SAMPLER = Path(__file__).with_name('memory_sample.sh')
+COUNTERS = ('pswpin', 'pswpout', 'oom_kill')
+
+
+def memory_trend(source):
+    """Summarize one boot's JSONL samples without treating missing data as zero."""
+    def fields(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError('duplicate field')
+        return obj
+
+    rows = []
+    while True:
+        line = source.readline(1025)
+        if not line:
+            break
+        if len(line) > 1024 or len(rows) >= 100000:
+            raise ValueError('oversized capture')
+        row = json.loads(line, object_pairs_hook=fields)
+        if not isinstance(row, dict) or set(row) - {'uptime_s', 'MemAvailable', *COUNTERS}:
+            raise ValueError('invalid sample')
+        for key, value in row.items():
+            if value is None:
+                continue
+            if key == 'uptime_s':
+                if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < 2**53:
+                    raise ValueError('invalid uptime')
+            elif type(value) is not int or not 0 <= value < 2**64:
+                raise ValueError('invalid counter')
+        rows.append(row)
+    if len(rows) < 2:
+        raise ValueError('need two samples')
+
+    times = [row.get('uptime_s') for row in rows]
+    consecutive = None not in times and all(a < b for a, b in zip(times, times[1:]))
+    duration = times[-1] - times[0] if consecutive else None
+    available = [r.get('MemAvailable') for r in rows]
+    valid = [v for v in available if v is not None]
+    delta = available[-1] - available[0] if consecutive and len(valid) == len(rows) else None
+    report = {
+        'samples': len(rows), 'duration_s': round(duration, 3) if consecutive else None,
+        'clock': 'increasing' if consecutive else 'missing_or_nonmonotonic',
+        'available_KiB': {'observed': len(valid), 'first': available[0], 'last': available[-1],
+                          'minimum_observed': min(valid, default=None),
+                          'maximum_observed': max(valid, default=None), 'delta': delta,
+                          'net_per_hour': round(delta * 3600 / duration, 3) if delta is not None else None},
+    }
+    for key in COUNTERS:
+        values = [row.get(key) for row in rows]
+        observed = [v for v in values if v is not None]
+        reset = any(a > b for a, b in zip(observed, observed[1:]))
+        complete = consecutive and not reset and len(observed) == len(values)
+        change = values[-1] - values[0] if complete else None
+        report[key] = {'observed': len(observed), 'unit': 'kills' if key == 'oom_kill' else 'pages',
+                       'delta': change, 'per_hour': round(change * 3600 / duration, 3) if complete else None,
+                       'status': 'reset' if reset else 'complete' if complete else 'unknown'}
+    return report
+
+
+def test_memory():
+    from io import StringIO
+
+    def summarize(rows):
+        return memory_trend(StringIO(''.join(json.dumps(row) + '\n' for row in rows)))
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        def capture():
+            raw = subprocess.check_output(['sh', SAMPLER, '--fixture', root], timeout=5)
+            assert b'private' not in raw
+            return json.loads(raw)
+        empty = capture()
+        assert all(v is None for v in empty.values())
+        rows = []
+        for i in range(3):
+            (root/'uptime').write_text(f'{10+1800*i}.50 0\n')
+            (root/'meminfo').write_text(f'MemAvailable: {1000-100*i} kB\nprivate: 1\n')
+            (root/'vmstat').write_text(f'pswpin {2**55+i}\npswpout {4*i}\noom_kill {int(i==2)}\n')
+            rows.append(capture())
+        summary = summarize(rows)
+        assert summary['duration_s'] == 3600 and summary['available_KiB']['net_per_hour'] == -200
+        assert summary['pswpin']['delta'] == 2 and summary['pswpout']['per_hour'] == 8
+        assert summary['oom_kill']['delta'] == 1
+        (root/'meminfo').write_text('MemAvailable: 2 MB\n')
+        (root/'vmstat').write_text('oom_kill 0\noom_kill 0\npswpin -1\n')
+        bad = capture()
+        assert bad['oom_kill'] is bad['pswpin'] is bad['MemAvailable'] is None
+        missing = summarize([rows[0], dict(rows[1], MemAvailable=None, oom_kill=None), rows[2]])
+        assert missing['available_KiB']['delta'] is None and missing['oom_kill']['status'] == 'unknown'
+        assert missing['pswpout']['delta'] == 8
+        reset = summarize([rows[0], rows[1], dict(rows[2], pswpin=0)])
+        assert reset['pswpin']['status'] == 'reset' and reset['pswpin']['delta'] is None
+        restarted = summarize([rows[0], dict(rows[1], uptime_s=1)])
+        assert restarted['duration_s'] is None and restarted['oom_kill']['delta'] is None
+        assert summarize(rows[:2])['oom_kill']['delta'] == 0
+        for invalid in ['{}\n', '{}\n{"pswpin":1,"pswpin":1}', '{}\n{"oom_kill":false}',
+                        '{}\n{"pswpout":-1}', '{}\n{"uptime_s":NaN}', ' ' * 1025]:
+            try:
+                memory_trend(StringIO(invalid))
+            except ValueError:
+                continue
+            raise AssertionError('invalid capture accepted')
+    print('PASS synthetic procfs samples, memory trend, swap pages, OOM kills, gaps and resets')
+
+
 def self_test():
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from threading import Thread
 
     paths = []
+    test_memory()
 
     class Fixture(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -290,6 +397,12 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cmds = cli.add_subparsers(dest='action')
     cmds.add_parser('self-test', help='synthetic and loopback tests only')
+    cmds.add_parser('memory-test', help='offline synthetic memory fixtures only')
+    sampler = cmds.add_parser('memory-sample', help='read local Linux procfs to stdout as JSONL')
+    sampler.add_argument('--samples', type=int, required=True)
+    sampler.add_argument('--interval', type=int, required=True, help='seconds between samples')
+    memory = cmds.add_parser('memory', help='offline JSONL summary, null means unknown')
+    memory.add_argument('--input', type=Path, required=True, help='memory_sample.sh output, or - for stdin')
     run = cmds.add_parser('measure', help='measure one authorized private IPv4 host')
     run.add_argument('--router', type=local_address, required=True)
     run.add_argument('--samples', type=int, default=20)
@@ -305,7 +418,20 @@ def main():
     batch.add_argument('--after', nargs='+', type=Path, default=[])
     args = cli.parse_args()
     try:
-        if args.action == 'measure':
+        if args.action == 'memory-test':
+            test_memory()
+        elif args.action == 'memory-sample':
+            if sys.platform != 'linux':
+                cli.error('memory-sample reads only local Linux procfs')
+            subprocess.run(['sh', SAMPLER, str(args.samples), str(args.interval)], check=True)
+        elif args.action == 'memory':
+            if args.input == Path('-'):
+                report = memory_trend(sys.stdin)
+            else:
+                with args.input.open(encoding='utf-8') as stream:
+                    report = memory_trend(stream)
+            print(json.dumps(report, indent=2, allow_nan=False))
+        elif args.action == 'measure':
             port = args.port if args.port is not None else (443 if args.https else 80)
             if not 3 <= args.samples <= 60 or not 1 <= port <= 65535:
                 cli.error('expected 3-60 samples and a valid TCP port')
@@ -324,6 +450,8 @@ def main():
             self_test()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
             AttributeError, OverflowError, RecursionError):
+        if args.action in ('memory', 'memory-sample', 'memory-test'):
+            cli.error('check memory input, sample count, interval and sampler availability')
         cli.error('check report format and profile, file permissions, ping and optional iperf3 availability')
 
 

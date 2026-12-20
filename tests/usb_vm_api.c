@@ -3,12 +3,13 @@
 #define GS_DDNS_WEB 1
 #include "center_api.h"
 int main(void){
-    char input[512],cmdline[1024];
+    static char input[GS_DDNS_MAX_BODY+1];
+    char cmdline[1024];
     FILE *cmd=fopen("/proc/cmdline","r");
     if(!cmd||!fgets(cmdline,sizeof(cmdline),cmd)||!strstr(cmdline,"gs7_usb_fixture=1"))return 1;
     fclose(cmd);
     size_t n=fread(input,1,sizeof(input),stdin);
-    if(n<7||n>=sizeof(input)||memcmp(input,"volume:",7))return 1;
+    if(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5)))return 1;
     FILE *body=fmemopen(input,n,"r");
     if(!body)return 1;
     gs_input(NULL,body,n,NULL);

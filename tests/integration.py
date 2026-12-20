@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'memcheck-1.0.tar.gz' in html and 'memcheck-1.1.tar.gz' in html
     assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-volume' in (root/'build.sh').read_text()
-    assert 'ddns:status' in html or 'ddns:' in html
+    for command in ('begin','download','chunk ','abort ','commit ','poll ','remove'):
+        assert 'ddns:'+command in html
     assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
     js = html.split('<script>')[-1].split('</script>')[0]
     subprocess.run(['node','--check'], input=js.encode(),check=True)
