@@ -199,8 +199,12 @@ SAMPLER = Path(__file__).with_name('memory_sample.sh')
 COUNTERS = ('pswpin', 'pswpout', 'oom_kill')
 
 
-def memory_trend(source):
-    """Summarize one boot's JSONL samples without treating missing data as zero."""
+NET_COUNTERS = ('rx_packets', 'rx_errors', 'rx_dropped', 'tx_packets', 'tx_errors', 'tx_dropped')
+MODULES = ('mtkhnat_live', 'mtk_wed_live')
+
+
+def samples(source, allowed):
+    """Bound a capture and reject ambiguous rows before calculating rates."""
     def fields(pairs):
         obj = dict(pairs)
         if len(obj) != len(pairs):
@@ -215,7 +219,7 @@ def memory_trend(source):
         if len(line) > 1024 or len(rows) >= 100000:
             raise ValueError('oversized capture')
         row = json.loads(line, object_pairs_hook=fields)
-        if not isinstance(row, dict) or set(row) - {'uptime_s', 'MemAvailable', *COUNTERS}:
+        if not isinstance(row, dict) or set(row) - allowed:
             raise ValueError('invalid sample')
         for key, value in row.items():
             if value is None:
@@ -223,6 +227,15 @@ def memory_trend(source):
             if key == 'uptime_s':
                 if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < 2**53:
                     raise ValueError('invalid uptime')
+            elif key in MODULES:
+                if type(value) is not bool:
+                    raise ValueError('invalid module status')
+            elif key == 'cpu_busy_pct':
+                if type(value) not in (int, float) or not 0 <= value <= 100:
+                    raise ValueError('invalid CPU load')
+            elif key == 'thermal_max_mC':
+                if type(value) is not int or not -40000 <= value <= 175000:
+                    raise ValueError('invalid thermal reading')
             elif type(value) is not int or not 0 <= value < 2**64:
                 raise ValueError('invalid counter')
         rows.append(row)
@@ -232,6 +245,45 @@ def memory_trend(source):
     times = [row.get('uptime_s') for row in rows]
     consecutive = None not in times and all(a < b for a, b in zip(times, times[1:]))
     duration = times[-1] - times[0] if consecutive else None
+    return rows, times, duration
+
+
+def network_trend(source):
+    rows, times, duration = samples(source, {'uptime_s', *NET_COUNTERS, *MODULES,
+                                            'thermal_max_mC', 'cpu_busy_pct'})
+    report = {'samples': len(rows), 'duration_s': duration}
+    for key in MODULES:
+        states = [r.get(key) for r in rows]
+        report[key] = {'live_samples': states.count(True), 'other_samples': states.count(False),
+                       'unknown_samples': states.count(None)}
+    temperatures = [r['thermal_max_mC'] for r in rows if r.get('thermal_max_mC') is not None]
+    report['thermal_peak_mC'] = max(temperatures, default=None)
+    report['thermal_samples'] = len(temperatures)
+    # The CPU reading at i covers (i-1, i]. Weight by elapsed time, never
+    # assume a constant cadence or fill a missing interval with idle time.
+    loads = [r.get('cpu_busy_pct') for r in rows[1:]]
+    mean = None
+    if duration and None not in loads:
+        mean = round(sum((b-a)*v for a, b, v in zip(times, times[1:], loads))/duration, 3)
+    report['cpu_busy_pct'] = {'time_weighted_mean': mean,
+                              'peak_observed': max((v for v in loads if v is not None), default=None)}
+    # One decreasing counter may indicate the entire interface was reset.
+    reset = False
+    for key in NET_COUNTERS:
+        seen = [r[key] for r in rows if r.get(key) is not None]
+        if any(b<a for a,b in zip(seen, seen[1:])):
+            reset = True
+    report['counter_reset'] = reset
+    for key in NET_COUNTERS:
+        valid = duration and not reset and all(r.get(key) is not None for r in rows)
+        change = rows[-1][key]-rows[0][key] if valid else None
+        report[key] = {'delta': change, 'per_second': round(change/duration, 3) if valid else None}
+    return report
+
+
+def memory_trend(source):
+    rows, _, duration = samples(source, {'uptime_s', 'MemAvailable', *COUNTERS})
+    consecutive = duration is not None
     available = [r.get('MemAvailable') for r in rows]
     valid = [v for v in available if v is not None]
     delta = available[-1] - available[0] if consecutive and len(valid) == len(rows) else None
@@ -403,6 +455,8 @@ def main():
     sampler.add_argument('--interval', type=int, required=True, help='seconds between samples')
     memory = cmds.add_parser('memory', help='offline JSONL summary, null means unknown')
     memory.add_argument('--input', type=Path, required=True, help='memory_sample.sh output, or - for stdin')
+    network = cmds.add_parser('network', help='offline interface and CPU summary')
+    network.add_argument('--input', type=Path, required=True, help='network_sample.sh JSONL, or -')
     run = cmds.add_parser('measure', help='measure one authorized private IPv4 host')
     run.add_argument('--router', type=local_address, required=True)
     run.add_argument('--samples', type=int, default=20)
@@ -424,12 +478,13 @@ def main():
             if sys.platform != 'linux':
                 cli.error('memory-sample reads only local Linux procfs')
             subprocess.run(['sh', SAMPLER, str(args.samples), str(args.interval)], check=True)
-        elif args.action == 'memory':
+        elif args.action in ('memory','network'):
+            summarize = network_trend if args.action == 'network' else memory_trend
             if args.input == Path('-'):
-                report = memory_trend(sys.stdin)
+                report = summarize(sys.stdin)
             else:
                 with args.input.open(encoding='utf-8') as stream:
-                    report = memory_trend(stream)
+                    report = summarize(stream)
             print(json.dumps(report, indent=2, allow_nan=False))
         elif args.action == 'measure':
             port = args.port if args.port is not None else (443 if args.https else 80)
@@ -450,6 +505,8 @@ def main():
             self_test()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
             AttributeError, OverflowError, RecursionError):
+        if args.action == 'network':
+            cli.error('check network_sample.sh JSONL format and sample count')
         if args.action in ('memory', 'memory-sample', 'memory-test'):
             cli.error('check memory input, sample count, interval and sampler availability')
         cli.error('check report format and profile, file permissions, ping and optional iperf3 availability')

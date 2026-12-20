@@ -171,6 +171,15 @@ if test "$ddns_usb" = yes; then
     }
     "$ctl" install </client
     configure_client
+    # Compare the same UBIFS after a sync and remount in both states.
+    # This measures the guest only. Compression makes logical size misleading.
+    free_jffs(){
+        sync
+        umount /jffs
+        mount -t ubifs ubi0:jffs /jffs
+        "$V" status | sed -n 's/.*"jffsFreeKiB":\([0-9]*\).*/\1/p'
+    }
+    before_kib=$(free_jffs)
     config_digest=$(sha256sum "$internal/service.json")
     reject_volume ddns-export "$ID"
     test ! -e "$external"
@@ -193,6 +202,9 @@ if test "$ddns_usb" = yes; then
     "$ctl" stop
     "$ctl" remove
     test ! -e "$internal/client"
+    after_kib=$(free_jffs)
+    test "$after_kib" -gt "$before_kib"
+    echo "P6-08 guest JFFS free KiB before=$before_kib after=$after_kib delta=$((after_kib-before_kib))"
     check_separation
 
     # Change the final bytes without changing the file size or final mode.
@@ -221,7 +233,19 @@ if test "$ddns_usb" = yes; then
     if response=$("$ctl" clear); then exit 1; fi
     echo "$response" | grep '"error":"busy"'
     check_separation
+    # No swap has been created. A normal unmount must succeed while the
+    # supervisor uses its sealed copy. Never force or lazily detach the disk.
+    awk 'END{exit NR!=1}' /proc/swaps
+    umount "$M"
+    "$ctl" status | grep '"state":"running"'
     "$ctl" stop
+    reject_volume ddns-start "$ID"
+    reject_volume ddns-restore "$ID"
+    test -z "$(ls -A "$M")"
+    test ! -e "$internal/client"
+    mount -t ext4 -o nodev,nosuid /dev/sda "$M"
+    check_separation
+    echo 'PASS P6-08 live service releases disk, missing volume does not write back'
     "$ctl" status | grep '"state":"stopped"'
     test ! -e "$internal/client"
     ddns_volume ddns-restore restored

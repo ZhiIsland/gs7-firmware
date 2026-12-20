@@ -42,6 +42,18 @@ bash baseline/prepare.sh
 
 默认使用 standard。设置 `GS7_PROFILE=compact` 时按[紧凑布局](optimization.md)重排只读文件系统，并额外回读校验。两种结果分目录保存，均须保留 SHA256SUMS 和 build-record.txt。使用[性能对照](benchmark.md)记录前后数据，另见[实机验收表](acceptance.md)。
 
+## 批量构建
+
+已有经过验证的基线时，可在一次调用里复用同一套原生程序，避免为每个布局重新编译后台、安装器与存储工具。原生程序只在本次构建使用，不读取其他批次缓存。默认单版构建仍使用原输出目录。
+
+| 方式 | 选择的样本 |
+|---|---|
+| `GS7_BATCH=layouts bash build.sh` | 标准和紧凑布局，默认保留 UU |
+| `GS7_BATCH=layouts GS7_UU=off bash build.sh` | 两种布局都关闭 UU |
+| `GS7_BATCH=all bash build.sh` | 两种布局和两种 UU 选择的四个组合 |
+
+批量模式不能设置 `GS7_PROFILE`。四版模式也不能另设 `GS7_UU`。关闭 UU 仅支持已核对的 P1-01 输入。批量模式并发解包、压缩和回读，各有独立暂存目录，需要比单版更多的内存和磁盘空间。输出保存在打印的 `out/<卷名>/batch-<中心提交>.<随机后缀>/`，逐版保留日志、镜像、构建记录和摘要。任何版本失败都不能将整批视为通过。可用 `python3 -B tests/test_variant_build.py` 在临时目录验证分派、次数和失败路径，合成测试不会调用真实 Docker。
+
 ## 比较两个本地构建
 
 使用 `python3 tests/compare_builds.py LEFT.trx RIGHT.trx` 比较两个可信的本地镜像。该命令在本机离线 Docker 容器内核对 CRC 和 FIT 散列，并输出 JSON。分别检查内核、设备树、根文件系统和时间戳。退出成功只表示完成分析，差异需查看 changed_components 和 rootfs。工具不会验证厂商签名。

@@ -94,6 +94,27 @@ def check(root, stock):
     assert empty == dict.fromkeys(base), empty
     assert malformed == dict(dict.fromkeys(base), mtk_wed_live=False), malformed
     assert dup == dict.fromkeys(base)
+    from io import StringIO
+    from router_benchmark import network_trend
+    def analyze(*samples):
+        return network_trend(StringIO(''.join(json.dumps(v)+'\n' for v in samples)))
+    start = dict(base, uptime_s=0, rx_packets=MAX-12)
+    middle = dict(start, uptime_s=1, cpu_busy_pct=40, rx_packets=MAX-10)
+    end = dict(base, uptime_s=4, cpu_busy_pct=80, mtkhnat_live=None)
+    trend = analyze(start, middle, end)
+    assert trend['rx_packets']=={'delta':12, 'per_second':3}
+    assert trend['cpu_busy_pct']['time_weighted_mean']==70
+    assert trend['mtkhnat_live']['unknown_samples']==1 and trend['thermal_peak_mC']==61234
+    assert analyze(start, dict(middle, tx_errors=None), end)['tx_errors']['delta'] is None
+    assert analyze(start, dict(middle, rx_dropped=0), end)['rx_packets']['delta'] is None
+    assert analyze(start, end, middle)['cpu_busy_pct']['time_weighted_mean'] is None
+    assert analyze(start, dict(end, cpu_busy_pct=None))['cpu_busy_pct']['time_weighted_mean'] is None
+    for patch in ({'cpu_busy_pct':101}, {'mtk_wed_live':1}, {'rx_packets':MAX+1}, {'secret':'x'}):
+        try:
+            analyze(start, dict(end, **patch))
+        except ValueError:
+            continue
+        raise AssertionError('invalid sample accepted')
     assert digest(root)==before
     print('PASS', 'stock BusyBox' if stock else 'host shell', 'synthetic modules, CPU, counters, temperature, absent and malformed readings')
 
