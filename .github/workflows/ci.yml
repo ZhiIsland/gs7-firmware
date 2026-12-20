@@ -13,7 +13,7 @@ jobs:
           persist-credentials: false
       - name: Check build entry points
         run: |
-          for f in build.sh baseline/prepare.sh center/src/native.sh tests/stock_memory.sh tests/stock_ddns.sh tests/compact_rootfs.sh tests/usb_vm.sh; do bash -n "$f"; done
+          for f in build.sh baseline/prepare.sh center/src/native.sh tests/stock_memory.sh tests/stock_ddns.sh tests/compact_rootfs.sh tests/usb_vm.sh tests/dns_reload.sh; do bash -n "$f"; done
           sh -n tests/usb_vm_init.sh
           sh -n tests/memory_sample.sh
           sh -n tests/network_sample.sh
@@ -34,6 +34,7 @@ jobs:
           python3 -B tests/test_network_sample.py
           python3 -B tests/test_benchmark_compare.py
           python3 -B tests/dns_recovery.py
+          python3 -m py_compile tests/dns_reload.py
           python3 -B tools/test_classify_baselines.py
       - name: Check recovery references and synthetic rejection cases
         run: |

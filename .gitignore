@@ -79,3 +79,5 @@
 
 !/tests/dns_recovery.py
 !/tools/acceptance.py
+!/tests/dns_reload.py
+!/tests/dns_reload.sh
