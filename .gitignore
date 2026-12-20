@@ -40,3 +40,5 @@
 !/tools/baseline_progress.py
 !/tests/test_baseline_progress.py
 !/tests/stock_memory.sh
+
+!/tests/stock_ddns.sh

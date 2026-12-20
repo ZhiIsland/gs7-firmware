@@ -83,3 +83,11 @@ Linux 诊断子进程增加 no_new_privs 和资源上限。目标 SDK 和原生 
 - [中心双架构检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50574223159)和[静态站部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50574222011)通过。Chrome 实际下载两个设备包和三个面板包并比对内容，校验文件时没有网络请求。
 - 用镜像导出的管理页导入从线上下载的内存诊断压缩包，经隔离传输连接 SDK 编译的 ARM64 接口，完成安装、运行、升级、再次运行和卸载。模拟后台另测损坏包、回退、面板导入导出和窄屏。使用原厂 BusyBox 和运行库验证两版诊断。
 - DDNS-Go 只包含自研离线安装工具和安装前检查，未捆绑上游客户端。已在隔离环境测试文件准备、暂存和故障处理。未验证真实路由器上的引导、登录、JFFS、安装、服务运行或 DNS 更新。
+
+## P7-07 DDNS-Go 整包与暂存复核
+
+[固件 809d5d8](https://github.com/ZhiIsland/gs7-firmware/commit/809d5d8) 固定[中心 71d37f7](https://github.com/ZhiIsland/gs7-center/commit/71d37f7)。复用上一节同一基线，增量打包约 48 秒。样本 SHA-256 为 `570f94bf11984634894878526793900ab674f2cb383ff8a1ac314fb653782ebd`。与上一节相比仅安装工具和管理页内容发生变化，六处仅时间戳变化，内核、设备树、路径、权限和属主不变。
+
+[中心检查](https://github.com/ZhiIsland/gs7-center/actions/runs/50574756403)和[市场部署](https://github.com/ZhiIsland/gs7-center/actions/runs/50574755354)通过。线上市场和镜像导出的管理页在浏览器中验证 Linux ARM64 官方压缩包，拒绝大小异常及同长度损坏样本，校验过程中没有上传。
+
+复测原厂运行库时，设置 GS7_VOLUME 指向已构建的基线卷，执行 `bash tests/stock_ddns.sh /absolute/path/ddns-go_6.18.2_linux_arm64.tar.gz /absolute/path/checksums.txt`。脚本使用本地工具链和原厂运行库，在断网 ARM64 容器中用临时目录编译并验证暂存、只读复核、移除和缺失状态。临时目录替代了生产 UBIFS，未执行上游客户端。路由器启动、实际存储、常驻服务和域名更新未测。
