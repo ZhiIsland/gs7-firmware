@@ -5,7 +5,7 @@
 | 入口 | 作用 |
 |---|---|
 | [baseline](../baseline/README.md) | 下载并核对华硕 GPL 和工具链，建立独立编译卷，编译原厂基线 |
-| [build.sh](../build.sh) | 只读挂载已编译基线，重编 httpd，加入中心，重打包并检查差异 |
+| [build.sh](../build.sh) | 只读挂载已编译基线，重编 httpd 和离线安装工具 gs7-ddns-install，加入中心，重打包并检查差异 |
 | [center](../center) | Git 子模块固定中心版本。src/httpd.py、src/native.sh 和 src/integrate.py 实现接口注册、交叉编译和菜单集成 |
 | [验证记录](validation.md) | 离线结果、缺口、验收与恢复前提 |
 
@@ -25,7 +25,7 @@ python3 tests/integration.py
 
 ## 持续集成
 
-GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。常规检查不下载厂商固件。单独更新中心指针只执行常规检查。main 更新基线构建脚本、Dockerfile 或集成脚本时，会自动启动[整机验证](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/baseline.yml)，也可手动触发。临时运行器从公开源重新下载并校验输入，记录两仓提交和镜像摘要。整机验证的基线步骤每分钟报告耗时、日志字节数及增量和可用磁盘空间。增量为零只表示暂时没有新的日志输出。编译日志正文仅留在临时运行器。任务不访问设备，不缓存厂商源码，不发布固件。
+GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。常规检查不下载厂商固件。单独更新中心指针或集成脚本只执行常规检查。集成脚本变更后应复用已有基线在本地执行 `bash build.sh` 检查镜像。main 更新基线构建脚本或 Dockerfile 时，会自动启动[整机验证](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/baseline.yml)，也可手动触发。临时运行器从公开源重新下载并校验输入，记录两仓提交和镜像摘要。整机验证的基线步骤每分钟报告耗时、日志字节数及增量和可用磁盘空间。增量为零只表示暂时没有新的日志输出。编译日志正文仅留在临时运行器。任务不访问设备，不缓存厂商源码，不发布固件。
 
 ## 隔离复现
 

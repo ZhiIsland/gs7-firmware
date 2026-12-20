@@ -22,6 +22,9 @@ with tempfile.TemporaryDirectory() as temp:
     assert '/*SCRIPT*/' not in html and '/*CHART*/' not in html
     assert '/*BUNDLE*/' not in html and '/*SPACE*/' not in html
     assert 'function decodeDeviceBundle(' in html and 'function drawSpaceBudget(' in html
+    assert 'function decodeDeviceArchive(' in html and 'function decodePanelArchive(' in html
+    assert 'memcheck-1.0.tar.gz' in html and 'memcheck-1.1.tar.gz' in html
+    assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
     assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
     js = html.split('<script>')[-1].split('</script>')[0]
     subprocess.run(['node','--check'], input=js.encode(),check=True)

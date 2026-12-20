@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - build.sh
       - baseline/prepare.sh
       - baseline/Dockerfile*
 permissions:

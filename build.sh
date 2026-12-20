@@ -23,12 +23,13 @@ echo "$EXPECTED  image/GS7.trx" | sha256sum -c -
 test -s router/aarch64-musl/target.image
 test -s linux/linux-5.4.x/arch/arm64/boot/dts/mediatek/mt7988d-GS7.dtb
 '
-docker run --platform linux/amd64 "${opts[@]}" -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 gs7-58624:deps bash /src/native.sh >"$out/native.log" 2>&1
+docker run --platform linux/amd64 "${opts[@]}" -v "$PWD/center/tools/ddns_install.c:/ddns_install.c:ro" -e STAGING_DIR=/opt/openwrt-gcc840_musl.aarch64 gs7-58624:deps bash /src/native.sh >"$out/native.log" 2>&1
 docker run "${opts[@]}" gs7-58624:audit bash -ec '
 
 cd router/aarch64-musl
 unsquashfs -no-progress -processors 4 -d /tmp/root target.image
 install -m 0500 /build/httpd /tmp/root/usr/sbin/httpd
+install -m 0500 /build/gs7-ddns-install /tmp/root/usr/sbin/gs7-ddns-install
 python3 /src/integrate.py /tmp/root/www
 cp /tmp/root/www/GS7_Center.asp /build/
 cp /tmp/root/www/require/modules/menuTree.js /build/
