@@ -12,4 +12,4 @@
 
 - [华硕 GS7 GPL 包](https://dlcdnets.asus.com/pub/ASUS/wireless/GS7/GPL_GS7_300610258624.zip) 提供设备源码、内核配置、设备树和部分预编译驱动。厂商文档指定的工具链未随包提供。
 - [OpenWrt 21.02.7 SDK](https://downloads.openwrt.org/releases/21.02.7/targets/mediatek/mt7622/) 仅用于提取 AArch64 GCC 8.4.0、musl 工具链和宿主库。设备配置沿用华硕 GS7。没有验证工具链补丁与厂商一致。
-- 旧环境曾分步编译并续编成功。这里整理的全新卷流程尚未端到端复跑。软件源、基础镜像和构建时间可能影响产物。校验结构和摘要无法证明厂商签名、升级兼容性、恢复能力或实机启动。仅供离线研究。
+- 旧环境曾分步编译并续编成功。全新卷流程已在本地及 [Actions](https://github.com/ZhiIsland/gs7-firmware/actions/runs/50503831042) 完成，样本[存在差异](../docs/baseline-differences.md)。软件源、基础镜像和构建时间可能影响产物。校验结构和摘要无法证明厂商签名、升级兼容性、恢复能力或实机启动。仅供离线研究。

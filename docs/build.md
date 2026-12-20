@@ -25,7 +25,7 @@ python3 tests/integration.py
 
 ## 持续集成
 
-GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。任务只读、无设备访问，不下载厂商固件，不发布产物。完整交叉编译和镜像验证由具备专用构建卷的本地环境执行。
+GitHub Actions 在推送、拉取请求和手动触发时检查脚本、中心版本、合成菜单页面和管理接口。常规检查不下载厂商固件。main 更新中心子模块、基线构建脚本、Dockerfile 或集成脚本时，会自动启动[整机验证](https://github.com/ZhiIsland/gs7-firmware/actions/workflows/baseline.yml)，也可手动触发。临时运行器从公开源重新下载并校验输入，记录两仓提交和镜像摘要。任务不访问设备，不缓存厂商源码，不发布固件。
 
 ## 隔离复现
 

@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert menu.read_text().index('menu_GS7Center') < menu.read_text().index('menu_Setting')
     assert 'gs7_center.cgi' in html and 'apply.cgi' not in html
     assert '/*SCRIPT*/' not in html and '/*CHART*/' not in html
+    assert '/*BUNDLE*/' not in html and '/*SPACE*/' not in html
+    assert 'function decodeDeviceBundle(' in html and 'function drawSpaceBudget(' in html
     assert len(list((www/'images/gs7-center').glob('*.png'))) == 6
     js = html.split('<script>')[-1].split('</script>')[0]
     subprocess.run(['node','--check'], input=js.encode(),check=True)

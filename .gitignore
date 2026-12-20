@@ -33,3 +33,4 @@
 !/tools/check_recovery.py
 !/tools/test_check_recovery.py
 !/.github/workflows/baseline.yml
+!/tools/classify_baselines.py

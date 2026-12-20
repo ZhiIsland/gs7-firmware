@@ -1,5 +1,13 @@
 name: GS7 baseline benchmark
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - center
+      - build.sh
+      - baseline/prepare.sh
+      - baseline/Dockerfile*
 permissions:
   contents: read
 concurrency:
@@ -42,6 +50,11 @@ jobs:
           grep -q -- '--cpus=4 ' runner.sh
           git rev-parse HEAD
           git -C center rev-parse HEAD
+          python3 tests/integration.py
+          {
+            echo "Firmware `$(git rev-parse HEAD)`"
+            echo "Center `$(git -C center rev-parse HEAD)`"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Download verified inputs and compile stock baseline
         run: |
           set -eu
