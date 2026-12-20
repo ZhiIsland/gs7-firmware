@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Extract only the verified GS7 volume and DDNS helpers and runtime. No host devices,
+# Extract only the verified GS7 helpers and runtime. No host devices,
 # writable host mounts, network, extra capabilities or host swap changes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,6 +18,13 @@ client=()
 if [[ -n ${GS7_DDNS_ARCHIVE:-} ]]; then
   [[ -f $GS7_DDNS_ARCHIVE && ! -L $GS7_DDNS_ARCHIVE && $GS7_DDNS_ARCHIVE == /* && $GS7_DDNS_ARCHIVE != *:* ]]
   client=(-v "$GS7_DDNS_ARCHIVE:/ddns.tar.gz:ro")
+fi
+smart=no
+if [[ -f center/src/smart_files.h ]]; then smart=yes; fi
+if [[ -n ${GS7_SMART_ARCHIVE:-} ]]; then
+  [[ $smart == yes ]] || { echo "Pinned center lacks SmartDNS support" >&2; exit 2; }
+  [[ -f $GS7_SMART_ARCHIVE && ! -L $GS7_SMART_ARCHIVE && $GS7_SMART_ARCHIVE == /* && $GS7_SMART_ARCHIVE != *:* ]]
+  client+=(-v "$GS7_SMART_ARCHIVE:/smart.tar.gz:ro")
 fi
 opts=(--rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64)
 api=()
@@ -49,15 +56,21 @@ if [[ -n ${GS7_VOLUME:-} ]]; then
   fi
 fi
 docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
-  -v "$1:/input.trx:ro" -e EXPECTED="$2" gs7-58624:audit sh -ec '
+  -v "$1:/input.trx:ro" -e EXPECTED="$2" -e SMART="$smart" gs7-58624:audit sh -ec '
   cd /tmp
   echo "$EXPECTED  /input.trx" | sha256sum -c - >&2
   tail -c +65 /input.trx > body
   test "$(fdtget -l body /images | tail -1)" = rootfs-1
   dumpimage -T flat_dt -p 2 -o root.sqfs body >/dev/null
-  unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 usr/lib/libz.so.1 >/dev/null
+  set --
+  if test "$SMART" = yes; then set -- usr/sbin/gs7-smart-install; fi
+  unsquashfs -processors 2 -no-progress root.sqfs lib/ld-musl-aarch64.so.1 lib/libc.so lib/libgcc_s.so.1 usr/sbin/gs7-volume usr/sbin/gs7-ddns-install usr/lib/libcrypto.so.1.1 usr/lib/libz.so.1 "$@" >/dev/null
   cd squashfs-root
-  sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install >&2
+  if test "$SMART" = yes; then
+    test -f usr/sbin/gs7-smart-install && test ! -L usr/sbin/gs7-smart-install || exit 1
+    test -x usr/sbin/gs7-smart-install
+  fi
+  sha256sum usr/sbin/gs7-volume usr/sbin/gs7-ddns-install "$@" >&2
   tar cf - lib usr
 ' | docker run -i "${opts[@]}" --memory 1g --cpus 2 -e GS7_VM_MODE="$mode" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=384m \
   ${client[@]+"${client[@]}"} ${api[@]+"${api[@]}"} -v "$PWD/tests/usb_vm_pages.c:/probe.c:ro" -v "$PWD/tests/usb_vm_ubi.c:/ubi.c:ro" \
@@ -81,6 +94,14 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     chmod 444 root/release
     tar xOzf /ddns.tar.gz ddns-go >root/client
     echo "0ca6d53041c715a2af858cd448b4f77a08e2e210bfdb44f7807253f27dc1861b  root/client" | sha256sum -c -
+  fi
+  vm_timeout=120
+  if test -f /smart.tar.gz; then
+    cp /smart.tar.gz root/smart-archive
+    test "$(stat -c %s root/smart-archive)" = 9216268
+    echo "29dcd8154ea8a21d33ae027bdbe4914dfda17114693fb99d7f686761c12e2bee  root/smart-archive" | sha256sum -c -
+    chmod 400 root/smart-archive
+    vm_timeout=180
   fi
   cp /bin/busybox.static root/bin/busybox
   ln -s busybox root/bin/sh
@@ -111,11 +132,18 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     set -- -device qemu-xhci,id=xhci -drive file=usb.img,format=raw,if=none,id=stick \
       -device usb-storage,bus=xhci.0,drive=stick
   fi
-  timeout 120 qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m 384M \
+  timeout "$vm_timeout" qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m 384M \
     -nodefaults -nographic -monitor none -serial stdio -no-reboot -nic none \
     -kernel /boot/vmlinuz-lts -initrd initrd \
     -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1 gs7_mode=$GS7_VM_MODE" "$@" | tee result
   if test "$GS7_VM_MODE" = diskless; then grep -q "^PASS diskless center" result; fi
+  if test -x root/usr/sbin/gs7-smart-install; then
+    grep -q "^PASS E3a SmartDNS installer present" result
+  fi
+  if test -f /smart.tar.gz; then
+    grep -q "^PASS E3a SmartDNS UBIFS" result
+    if test -f /probes.tar; then grep -q "^PASS E3a sdns API" result; fi
+  fi
   if test -f /plugins/diag-required; then
     if test "$GS7_VM_MODE" = diskless; then
       grep -q "^PASS D3 diskless diagnostic operations refused" result

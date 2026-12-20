@@ -125,9 +125,9 @@ def changes(left, right):
     return {p for p in left.keys() | right.keys() if left.get(p, ())[:2] != right.get(p, ())[:2]}
 
 
-def boundary(base, sample, off, programs):
+def boundary(base, sample, off, programs, helpers=HELPERS):
     """Limit edits outside www. Check UU binary provenance even for the stock build."""
-    expected = {'usr/sbin/httpd', *HELPERS}
+    expected = {'usr/sbin/httpd', *helpers}
     for _, _, key, stock_hash, off_hash in programs.values():
         if off:
             expected.add(key)
@@ -137,7 +137,7 @@ def boundary(base, sample, off, programs):
     if {p for p in changes(base, sample) if not p.startswith('www/')} != expected:
         raise ValueError('unexpected system changes')
     for key in expected:
-        if key in HELPERS:
+        if key in helpers:
             if key in base or sample[key][1] != (0o500, 0, 0):
                 raise ValueError('unexpected helper permissions')
         elif base[key][1] != sample[key][1]:

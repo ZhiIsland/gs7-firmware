@@ -159,6 +159,80 @@ if test "$diskless" = yes; then
     done
     echo "PASS diskless empty picker and persistent storage switch"
 fi
+# Optional offline installation. A direct installer call verifies that a
+# repeated install cannot replace a healthy package, even after remount.
+if test -x /usr/sbin/gs7-smart-install; then
+    smart_ctl=/usr/sbin/gs7-smart-install
+    smart_dir=/jffs/.gs7-center/smartdns
+    smart_rc=0
+    smart_result=$("$smart_ctl" check) || smart_rc=$?
+    test "$smart_rc:$smart_result" = '3:{"ok":false,"error":"absent"}'
+    test ! -e "$smart_dir"
+    if test -x /api; then printf status | /api | grep -qF '"smartInstall":true'; fi
+    echo 'PASS E3a SmartDNS installer present, check reports absent'
+fi
+if test -f /smart-archive; then
+    smart_poll(){
+        for attempt in $(seq 1 200); do
+            smart_reply=$(printf 'sdns:poll %s' "$smart_job" | /api)
+            case "$smart_reply" in
+                '{"ok":true,"state":"running"}') sleep .2 ;;
+                *) test "$smart_reply" = "$(printf '{"ok":true,"state":"%s"}' "$1")"; return ;;
+            esac
+        done
+        exit 1
+    }
+    smart_begin(){
+        smart_reply=$(printf 'sdns:%s' "$1" | /api)
+        smart_job=$(echo "$smart_reply" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
+        test "${#smart_job}" = 32
+        echo "$smart_reply" | grep -qF "\"state\":\"$2\""
+    }
+    if test -x /api; then
+        smart_begin check running
+        smart_poll absent
+        smart_begin begin receiving
+        printf 'ddns:abort %s' "$smart_job" | /api | grep -qF '"ok":false'
+        smart_offset=0
+        while test "$smart_offset" -lt 9216268; do
+            smart_ack=$({
+                printf 'sdns:chunk %s %s\n' "$smart_job" "$smart_offset"
+                dd if=/smart-archive bs=131072 skip="$((smart_offset/131072))" count=1 2>/dev/null
+            } | /api)
+            smart_offset=$((smart_offset+131072))
+            if test "$smart_offset" -gt 9216268; then smart_offset=9216268; fi
+            test "$smart_ack" = "$(printf '{"ok":true,"state":"receiving","received":%s}' "$smart_offset")"
+        done
+        printf 'sdns:commit %s' "$smart_job" | /api | grep -qF '"state":"running"'
+        smart_poll installed
+    else
+        test "$("$smart_ctl" install </smart-archive)" = '{"ok":true,"state":"installed"}'
+    fi
+    test "$(stat -c '%u:%a' "$smart_dir")" = 0:700
+    test "$(ls -A "$smart_dir" | wc -l)" -eq 3
+    test "$(stat -c '%u:%a:%s:%h' "$smart_dir/smartdns")" = 0:500:5714720:1
+    test "$(stat -c '%u:%a:%s:%h' "$smart_dir/libc.so")" = 0:500:937808:1
+    test "$(stat -c '%u:%a:%s:%h' "$smart_dir/libgcc_s.so.1")" = 0:400:452640:1
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    test "$("$smart_ctl" check)" = '{"ok":true,"state":"verified"}'
+    smart_before=$(stat -c '%i:%s' "$smart_dir" "$smart_dir"/*)
+    smart_rc=0
+    smart_result=$("$smart_ctl" install </smart-archive) || smart_rc=$?
+    test "$smart_rc:$smart_result" = '1:{"ok":false,"error":"exists"}'
+    test "$(stat -c '%i:%s' "$smart_dir" "$smart_dir"/*)" = "$smart_before"
+    if test -x /api; then
+        smart_begin check running
+        smart_poll verified
+        smart_begin remove running
+        smart_poll absent
+        echo 'PASS E3a sdns API upload, cross-plugin abort refusal, check and removal'
+    else
+        test "$("$smart_ctl" remove)" = '{"ok":true,"state":"absent"}'
+    fi
+    test ! -e "$smart_dir"
+    echo 'PASS E3a SmartDNS UBIFS install, remount, verify, no overwrite and removal'
+fi
 if test -f /client; then
     ctl=/usr/sbin/gs7-ddns-install
     # Only an exact legacy response opts out. Match the full response to

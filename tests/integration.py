@@ -43,6 +43,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'function decodeDeviceArchive(' in html and 'function decodePanelArchive(' in html
     assert 'memcheck-1.0.tar.gz' in html and 'memcheck-1.1.tar.gz' in html
     assert '/tmp/root/usr/sbin/gs7-ddns-install' in (root/'build.sh').read_text()
+    assert '/tmp/root/usr/sbin/gs7-smart-install' in (root/'build.sh').read_text()
     assert '/tmp/root/usr/sbin/gs7-volume' in (root/'build.sh').read_text()
     for command in ('begin','download','chunk ','abort ','commit ','poll ','remove'):
         assert 'ddns:'+command in html

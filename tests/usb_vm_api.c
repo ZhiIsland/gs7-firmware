@@ -37,6 +37,10 @@ int main(void){
 #ifdef GS_UPTIME_BYTES11
     center=center||plugin_request(input,n);
 #endif
+#ifdef GS_SMART_BYTES
+    /* gs_input accepts only fixed sdns operations and bounded binary chunks. */
+    center=center||(n>=7&&n<sizeof(input)&&!memcmp(input,"sdns:",5));
+#endif
     if(!center&&(n<7||n>=sizeof(input)||(memcmp(input,"volume:",7)&&memcmp(input,"ddns:",5))))return 1;
     FILE *body=fmemopen(input,n,"r");
     if(!body)return 1;

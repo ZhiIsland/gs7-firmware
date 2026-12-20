@@ -22,12 +22,12 @@ case "$args" in
  *"image/GS7.trx"*) echo verify >>events ;;
  *"/src/native.sh"*)
     echo compile >>events
-    for f in httpd gs7-volume gs7-ddns-install; do echo helper >"$stage/$f"; done ;;
+    for f in httpd gs7-volume gs7-ddns-install gs7-smart-install; do echo helper >"$stage/$f"; done ;;
  *"/uu_off.py native"*)
     echo optout >>events
     touch "$stage/off-rc" "$stage/off-ntp" ;;
  *"/src/integrate.py"*)
-    [[ -s $stage/httpd && -s $stage/gs7-volume && -s $stage/gs7-ddns-install ]]
+    [[ -s $stage/httpd && -s $stage/gs7-volume && -s $stage/gs7-ddns-install && -s $stage/gs7-smart-install ]]
     if [[ $feature == off ]]; then test -f "$stage/off-rc"; else test ! -f "$stage/off-rc"; fi
     echo "$layout-$feature" >>events
     if [[ $layout-$feature == ${FAIL_VARIANT:-} ]]; then exit 55; fi
