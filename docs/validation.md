@@ -729,3 +729,20 @@ docker run --rm --pull=never --network none --read-only --cap-drop=ALL --securit
 **镜像页面复测**　使用 `tests/compare_builds.py` 的 `inspect` 从本批每份镜像提取 `www` 下的 GS7_Center.asp、require/modules/menuTree.js、state.js、form_style.css、index_style.css 到临时目录。逐一比对 ASP 和对应构建输出。设置 `GS7_JOURNEY_WEB` 指向该目录，运行 `node center/tests/plugin_journey.cjs`。每版 320、1280 像素各一次，8 轮全部通过。断网时设备插件仍分列，详情、离线安装、会话失效、更新、偏好、回退与移除正常。测试使用模拟接口与登录，未连接路由器。面板三列和详情内安装另由[中心测试](https://github.com/ZhiIsland/gs7-center/tree/2932ee0/tests)覆盖。
 
 **ARM64 虚拟机复测**　沿用 P4 双版本的断网环境与三份本地上游包。无盘四轮和有虚拟盘四轮均通过，包含内置升级与回退、SmartDNS 同版修复、缺盘保护和诊断插件恢复。有盘测试在无活动交换区时断开虚拟盘。没有启动原厂内核或验证整机性能，未刷写。
+
+## P2 无边框图标与弹窗操作
+
+固件 `35605b8767fa337b89ba164163bf5909d13c1931` 固定中心 `15ca00e65377ec0f3cfb68388207b96557a2dc3f`，原厂基线 SHA-256 为 `4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293`。
+
+| 选择 | 字节 | 较 2932ee0 同版变化 | SHA-256 |
+|---|---:|---:|---|
+| 标准保留 UU | 67,959,032 | -492 | `f41943dae16ddad209a3837ec2088dd69f33c89faf0acc11dac3fb12e81fb4cf` |
+| 紧凑保留 UU | 67,794,192 | -476 | `31dce780bd9ebe8af3f675fb8a6679a8d207d74d2fe72ca1e9c51e849b0085c8` |
+| 标准关闭 UU | 67,955,216 | -452 | `48b09e18cdf660d768177bcabc7f29e9fb50cfbdd91d6122af6942c29924e12d` |
+| 紧凑关闭 UU | 67,790,360 | -476 | `7b10c8a0ba0bed3c12b58d120fbb966214e94fbe1df4bc9b0bca19e030c5a667` |
+
+批次 `batch-15ca00e65377.46HZOz`。
+
+四版均从镜像回读管理页，确认设备和面板两组图标，排除旧的卡片悬停样式和列表安装入口。沿用上批方法，每版在 320 和 1280 像素分别执行一次离线流程，共 8 轮通过。[原厂模板和模拟设备测试](https://github.com/ZhiIsland/gs7-center/tree/15ca00e/tests)同时检查图标外层和按钮的背景、边框及阴影，点击打开详情后才可安装或更新。
+
+四版启动依赖和交付差异通过离线检查。恢复核对工具拒绝本批四个开发样本。断网 ARM64 虚拟机使用同一组上游包，4 次无盘、4 次有虚拟盘均通过，包含 DDNS-Go 升级回退和诊断插件恢复。上述检查没有使用真实路由器、原厂登录、实体 U 盘或真实家庭网络。尚未演练实机恢复。

@@ -141,6 +141,9 @@ def main(image, paths):
             if '2932ee0' in enabled:
                 if page.count('class="marketGridGS"') != 2 or 'marketIconGS' not in page:
                     raise ValueError('missing device or panel grid')
+            if '15ca00e' in enabled:
+                if 'id="installGS"' in page or 'marketGridGS article:hover' in page or 'marketInfoGS' not in page:
+                    raise ValueError('expected icons and names only')
             boundary(base, tree, off, PROGRAMS, helpers)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:
