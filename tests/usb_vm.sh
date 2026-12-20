@@ -40,8 +40,11 @@ if [[ -n ${GS7_VOLUME:-} ]]; then
       tar -C /tmp -cf - api fd-test
     ' >"$stage/probes.tar"
   api=(-v "$stage/probes.tar:/probes.tar:ro")
-  if [[ $mode == diskless && -f center/src/preferences.h ]]; then
+  if [[ -f center/src/preferences.h && ( $mode == diskless || -f center/src/volume_diag.h ) ]]; then
     python3 -B tests/device_fixtures.py center "$stage/plugins"
+    # Require the new verbs when the pinned SDK supports them. A broken
+    # helper must not turn an expected rejection into a legacy skip.
+    if [[ -f center/src/volume_diag.h ]]; then touch "$stage/plugins/diag-required"; fi
     api+=(-v "$stage/plugins:/plugins:ro")
   fi
 fi
@@ -113,6 +116,17 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
     -kernel /boot/vmlinuz-lts -initrd initrd \
     -append "console=ttyAMA0 panic=-1 quiet zswap.enabled=0 gs7_usb_fixture=1 gs7_mode=$GS7_VM_MODE" "$@" | tee result
   if test "$GS7_VM_MODE" = diskless; then grep -q "^PASS diskless center" result; fi
+  if test -f /plugins/diag-required; then
+    if test "$GS7_VM_MODE" = diskless; then
+      grep -q "^PASS D3 diskless diagnostic operations refused" result
+    else
+      for plugin in memcheck uptime; do
+        for version in 1.0 1.1; do grep -qF "PASS D3 $plugin $version export" result; done
+      done
+      grep -q "^PASS D3 both restored plugins" result
+      grep -q "^PASS D3 virtual device loss" result
+    fi
+  fi
   if grep -q "^GS7_VM_FAIL" result; then exit 1; fi
   grep -q "^GS7_VM_PASS" result
 '

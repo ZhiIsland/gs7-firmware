@@ -41,6 +41,72 @@ capacity_snapshot(){
     printf '%s' "$reply" | grep -qF "\"freeKiB\":$available,"
     echo "PASS capacity snapshot $1 free=$available KiB"
 }
+if test -d /plugins; then
+    home=/jffs/.gs7-center
+    pref_default='{"ok":true,"preferences":{"memcheck":{"unit":"MiB"},"uptime":{"format":"detailed"}}}'
+    pref_custom='{"ok":true,"preferences":{"memcheck":{"unit":"GiB"},"uptime":{"format":"compact"}}}'
+    check_preferences(){
+        test "$(printf preferences:status | /api)" = "$pref_custom"
+        test "$(stat -c '%s:%u:%a:%h' "$home/preferences")" = 4:0:600:1
+        test "$(cat "$home/preferences")" = 1GC
+        test ! -e "$home/.preferences.new"
+    }
+    check_plugin(){
+        printf status | /api | grep -qF "\"$1\":\"installed\",\"${1}Version\":\"$2\",\"${1}Rollback\":$3"
+        cmp "/plugins/$1-$2" "$home/$1.sh"
+    }
+    put_plugin(){
+        { printf '%s:%s\n' "$1" "$2"; cat "/plugins/$2-$3"; } | /api | grep -qF '"ok":true'
+    }
+    diag_reject(){
+        diag_rc=0
+        diag_result=$("$V" "diag-$1" "$M" "$2" "$3" "$4") || diag_rc=$?
+        if test "$diag_rc:$diag_result" != '1:{"ok":false,"error":"denied"}'; then
+            echo "unexpected diag-$1 refusal for $4: $diag_rc:$diag_result"
+            exit 1
+        fi
+    }
+    diag_expect(){
+        if test "${4:-cli}" = web; then
+            volume_job "diag-$1 fixture $D $ID $2"
+            diag_result=$result
+        else
+            diag_result=$("$V" "diag-$1" "$M" "$D" "$ID" "$2")
+        fi
+        test "$diag_result" = "{\"ok\":true,\"state\":\"$3\"}"
+    }
+    diag_run_denied(){
+        volume_job "diag-run fixture $1 $ID $2"
+        test "$result" = '{"ok":true,"state":"failed","error":"denied"}'
+    }
+    diag_run(){
+        test ! -e "$home/$1.sh"
+        before_run=$(cut -d. -f1 /proc/uptime)
+        if test "$2" = web; then
+            volume_job "diag-run fixture $D $ID $1"
+            printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+        else
+            result=$("$V" diag-run "$M" "$D" "$ID" "$1")
+        fi
+        test ! -e "$home/$1.sh"
+        if test "$1" = memcheck; then
+            # No swap has been prepared yet. Check the real guest total
+            # and a bounded snapshot of available memory.
+            total=$(awk '$1=="MemTotal:" {print $2}' /proc/meminfo)
+            available=$(printf '%s\n' "$result" | sed -n "s/^{\"ok\":true,\"state\":\"done\",\"memory\":\\[$total,\\([0-9][0-9]*\\),0,0\\]}$/\\1/p")
+            test -n "$available" && test "$available" -le "$total" || exit 1
+        else
+            seconds=$(printf '%s\n' "$result" | sed -n 's/^{"ok":true,"state":"done","uptimeSeconds":\([0-9][0-9]*\)}$/\1/p')
+            test -n "$seconds" && test "$seconds" -ge "$before_run" || exit 1
+            test "$seconds" -le "$(cut -d. -f1 /proc/uptime)"
+        fi
+    }
+    diag_missing(){
+        for op in export check run restore remove; do diag_reject "$op" "$1" "$ID" "$2"; done
+        diag_run_denied "$1" "$2"
+        check_preferences
+    }
+fi
 diskless=no
 if grep -qw gs7_mode=diskless /proc/cmdline; then
     diskless=yes
@@ -400,22 +466,6 @@ if test "$diskless" = yes; then
         test ! -e /tmp/mnt
     }
     if test -d /plugins; then
-        home=/jffs/.gs7-center
-        pref_default='{"ok":true,"preferences":{"memcheck":{"unit":"MiB"},"uptime":{"format":"detailed"}}}'
-        pref_custom='{"ok":true,"preferences":{"memcheck":{"unit":"GiB"},"uptime":{"format":"compact"}}}'
-        check_preferences(){
-            test "$(printf preferences:status | /api)" = "$pref_custom"
-            test "$(stat -c '%s:%u:%a:%h' "$home/preferences")" = 4:0:600:1
-            test "$(cat "$home/preferences")" = 1GC
-            test ! -e "$home/.preferences.new"
-        }
-        check_plugin(){
-            printf status | /api | grep -qF "\"$1\":\"installed\",\"${1}Version\":\"$2\",\"${1}Rollback\":$3"
-            cmp "/plugins/$1-$2" "$home/$1.sh"
-        }
-        put_plugin(){
-            { printf '%s:%s\n' "$1" "$2"; cat "/plugins/$2-$3"; } | /api | grep -qF '"ok":true'
-        }
         test "$(printf preferences:status | /api)" = "$pref_default"
         test ! -e "$home/preferences"
         printf 'preferences:set memcheck GiB' | /api | grep -qF '"unit":"GiB"'
@@ -431,6 +481,14 @@ if test "$diskless" = yes; then
             put_plugin upgrade "$plugin" 1.1
             check_plugin "$plugin" 1.1 1
         done
+        if test -f /plugins/diag-required; then
+            for plugin in memcheck uptime; do
+                diag_missing 8:1 "$plugin"
+                check_plugin "$plugin" 1.1 1
+            done
+            test ! -e /tmp/mnt
+            echo "PASS D3 diskless diagnostic operations refused, scripts and internal preferences intact"
+        fi
         printf '!' >>"$home/uptime.sh"
         printf status | /api | grep -qF '"uptimeRepairVersion":"1.1"'
         put_plugin repair uptime 1.1
@@ -630,6 +688,99 @@ if test -x /api; then
     operate check sample '"state":"ready"'
     operate remove-empty sample '"state":"absent"'
     test ! -e "$M/gs7-plugins/sample"
+fi
+# Exercise the extracted volume helper against scripts installed through
+# the SDK. Never execute a script from the removable filesystem.
+if test -f /plugins/diag-required; then
+    test "$(printf preferences:status | /api)" = "$pref_default"
+    test "$(printf 'preferences:restore MD GC' | /api)" = "$pref_custom"
+    check_preferences
+    printf status | /api | grep -qF '"volumeDiagnostics":true'
+    pref_inode=$(stat -c %i "$home/preferences")
+    for plugin in memcheck uptime; do
+        dir="$M/gs7-plugins/$plugin"
+        copy="$dir/$plugin.sh"
+        put_plugin install "$plugin" 1.0
+        diag_reject export "$D" "$ID" "$plugin"
+        test ! -e "$dir"
+        "$V" prepare "$M" "$D" "$ID" "$plugin" 8388608 67108864
+        test "$(stat -c '%u:%a' "$dir")" = 0:700
+        for version in 1.0 1.1; do
+            transport=cli
+            rollback=0
+            if test "$version" = 1.1; then
+                put_plugin upgrade "$plugin" 1.1
+                transport=web
+                rollback=1
+            fi
+            check_plugin "$plugin" "$version" "$rollback"
+            orig=$(stat -c %i "$home/$plugin.sh")
+            diag_reject export 9:999 "$ID" "$plugin"
+            diag_reject export "$D" wrong-volume-1234 "$plugin"
+            mount -o remount,ro "$M"
+            diag_reject export "$D" "$ID" "$plugin"
+            mount -o remount,rw "$M"
+            test -z "$(ls -A "$dir")"
+            diag_expect export "$plugin" ready "$transport"
+            test "$(ls -A "$dir")" = "$plugin.sh"
+            test "$(stat -c '%u:%a:%h' "$copy")" = 0:600:1
+            copied=$(stat -c %i "$copy")
+            diag_expect check "$plugin" verified "$transport"
+            diag_reject export "$D" "$ID" "$plugin"
+            diag_reject restore "$D" "$ID" "$plugin"
+            test "$(stat -c %i "$copy")" = "$copied"
+            test "$(stat -c %i "$home/$plugin.sh")" = "$orig"
+            cmp "$copy" "/plugins/$plugin-$version"
+            # Lose the mount between verification and the next request.
+            umount "$M"
+            diag_missing "$D" "$plugin"
+            test -z "$(ls -A "$M")"
+            check_plugin "$plugin" "$version" "$rollback"
+            mount -t ext4 -o nodev,nosuid /dev/sda "$M"
+            diag_expect check "$plugin" verified "$transport"
+            # Only an explicit uninstall frees the destination for restore.
+            printf 'remove:%s' "$plugin" | /api | grep -qF '"ok":true'
+            test ! -e "$home/$plugin.sh"
+            for op in check run restore remove; do
+                diag_reject "$op" 9:999 "$ID" "$plugin"
+                diag_reject "$op" "$D" wrong-volume-1234 "$plugin"
+            done
+            test ! -e "$home/$plugin.sh"
+            cmp "$copy" "/plugins/$plugin-$version"
+            # Corrupt one byte on this disposable disk. A bad copy must
+            # neither replace a missing internal script nor be deleted.
+            printf '!' | dd of="$copy" bs=1 count=1 conv=notrunc 2>/dev/null
+            bad_digest=$(sha256sum "$copy")
+            for op in check run restore remove; do diag_reject "$op" "$D" "$ID" "$plugin"; done
+            diag_run_denied "$D" "$plugin"
+            test "$(sha256sum "$copy")" = "$bad_digest"
+            test ! -e "$home/$plugin.sh"
+            cat "/plugins/$plugin-$version" > "$copy"
+            diag_expect check "$plugin" verified "$transport"
+            diag_run "$plugin" cli
+            diag_run "$plugin" web
+            check_preferences
+            diag_expect restore "$plugin" restored "$transport"
+            test "$(stat -c '%u:%a:%h' "$home/$plugin.sh")" = 0:600:1
+            check_plugin "$plugin" "$version" "$rollback"
+            test "$(stat -c %i "$copy")" = "$copied"
+            cmp "$copy" "$home/$plugin.sh"
+            diag_expect remove "$plugin" absent "$transport"
+            test -z "$(ls -A "$dir")"
+            check_plugin "$plugin" "$version" "$rollback"
+            check_preferences
+            test "$(stat -c %i "$home/preferences")" = "$pref_inode"
+            echo "PASS D3 $plugin $version export, no overwrite, wrong disk, read-only, remount, corruption refusal, USB-only CLI/API runs, restore and removal"
+        done
+        "$V" remove-empty "$M" "$D" "$ID" "$plugin"
+    done
+    test -z "$(ls -A "$M/gs7-plugins")"
+    umount /jffs
+    mount -t ubifs ubi0:jffs /jffs
+    check_preferences
+    check_plugin memcheck 1.1 1
+    check_plugin uptime 1.1 1
+    echo "PASS D3 both restored plugins and internal preferences survived UBIFS remount"
 fi
 # Probe the extracted CLI itself, independently of the SDK used for /api.
 # Before prepare, the new read-only check must reject the missing directory.
@@ -971,7 +1122,7 @@ if test -x /api; then
     printf volume:status | /api | grep '"activeSwaps":0'
     echo "PASS asynchronous center API and kernel swap"
 fi
-umount /jffs
+if test ! -f /plugins/diag-required; then umount /jffs; fi
 test ! -e "$M/gs7-plugins/gs7-swap/swap-v1"
 test "$(cat "$M/.gs7-volume-id")" = "$ID"
 umount "$M"
@@ -981,10 +1132,22 @@ test ! -e "$M/gs7-plugins"
 # the backing device with an idle mounted filesystem. No physical passthrough.
 mount -t ext4 -o nodev,nosuid /dev/sda "$M"
 "$V" prepare "$M" "$D" "$ID" example 1 0
+if test -f /plugins/diag-required; then
+    "$V" prepare "$M" "$D" "$ID" uptime 8388608 67108864
+    diag_expect export uptime ready
+    diag_expect check uptime verified
+fi
 sync
 test "$(awk 'END{print NR}' /proc/swaps)" = 1
 echo 1 >/sys/block/sda/device/delete
 test ! -e /sys/dev/block/"$D"
+if test -f /plugins/diag-required; then
+    diag_missing "$D" uptime
+    check_plugin uptime 1.1 1
+    check_plugin memcheck 1.1 1
+    umount /jffs
+    echo "PASS D3 virtual device loss after export, internal scripts and preferences intact"
+fi
 if "$V" check "$M" "$D" "$ID" example 1 0; then exit 1; fi
 if "$V" prepare "$M" "$D" "$ID" other 1 0; then exit 1; fi
 "$V" status | grep '"activeSwaps":0'
