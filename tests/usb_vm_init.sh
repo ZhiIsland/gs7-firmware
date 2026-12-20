@@ -111,7 +111,13 @@ echo "PASS real ext4 directory lifecycle"
 # center API. Authentication and HTTPS transport are not emulated here.
 operate(){
     if test ! -x /api; then
-        "$V" "$1" "$M" "$D" "$ID" "$2"
+        if test "$1" = prepare; then
+            result=$("$V" "$1" "$M" "$D" "$ID" "$2" 8388608 67108864)
+        else
+            result=$("$V" "$1" "$M" "$D" "$ID" "$2")
+        fi
+        echo "$1 $result"
+        echo "$result" | grep -qF "$3"
         return
     fi
     result=$(printf '%s' "volume:$1 fixture $D $ID $2" | /api)
@@ -169,6 +175,55 @@ if test "$ddns_usb" = yes; then
         test "$(sha256sum "$internal/service.json")" = "$config_digest"
         test -z "$(find "$M" -name service.json)"
     }
+    # Probe with no destination directory. Older CLIs reject the verb.
+    direct=no
+    rc=0
+    probe=$("$V" ddns-install "$M" "$D" "$ID" ddns-go) || rc=$?
+    case "$rc:$probe" in
+        '1:{"ok":false,"error":"denied"}') direct=yes ;;
+        '2:{"ok":false,"error":"usage"}') echo 'SKIP USB direct install: legacy CLI' ;;
+        *) echo 'Unexpected USB direct install probe response'; exit 1 ;;
+    esac
+    if test "$direct" = yes; then
+        # This initramfs has no network or stock curl. Check the actual
+        # worker arguments and dropped identity before serving pinned bytes.
+        test ! -e /usr/sbin/curl
+        cat >/usr/sbin/curl <<'MOCK'
+#!/bin/sh
+set -eu
+test "$(id -u)" = 48731
+test "$(id -g)" = 48731
+grep -q '^NoNewPrivs:.*1' /proc/self/status
+test "$#" = 20
+test "$*" = '-q --fail --silent --location --proto =https --proto-redir =https --max-redirs 4 --connect-timeout 8 --max-time 50 --max-filesize 4319464 --cacert /rom/etc/ssl/certs/ca-certificates.crt -- https://github.com/jeessy2/ddns-go/releases/download/v6.18.2/ddns-go_6.18.2_linux_arm64.tar.gz'
+exec /bin/cat /release
+MOCK
+        chmod 755 /usr/sbin/curl
+        test -z "$(ls -A "$internal")"
+        operate prepare ddns-go '"state":"ready"'
+        operate ddns-install ddns-go '"state":"ready"'
+        test -z "$(ls -A "$internal")"
+        "$ctl" status | grep '"state":"stopped"'
+        operate ddns-check ddns-go '"state":"verified"'
+        original=$(stat -c %i "$external/client")
+        reject_volume ddns-install "$ID"
+        test "$(stat -c %i "$external/client")" = "$original"
+        configure_client
+        config_digest=$(sha256sum "$internal/service.json")
+        check_separation
+        operate ddns-start ddns-go '"state":"running_usb"'
+        "$ctl" status | grep '"state":"running"'
+        "$ctl" stop
+        test "$(ls -A "$internal")" = service.json
+        operate ddns-remove ddns-go '"state":"absent"'
+        operate remove-empty ddns-go '"state":"absent"'
+        test ! -e "$external"
+        test "$(sha256sum "$internal/service.json")" = "$config_digest"
+        "$ctl" clear
+        test -z "$(ls -A "$internal")"
+        rm /usr/sbin/curl
+        echo 'PASS P6-08 direct install to ext4 via mock curl, no internal client, no overwrite, USB start/stop and cleanup'
+    fi
     "$ctl" install </client
     configure_client
     # Compare the same UBIFS after a sync and remount in both states.
@@ -239,6 +294,15 @@ if test "$ddns_usb" = yes; then
     umount "$M"
     "$ctl" status | grep '"state":"running"'
     "$ctl" stop
+    if test "$direct" = yes; then
+        sed 's/example\.invalid/offline.invalid/' "$internal/service.json" | "$ctl" configure
+        updated=$(sha256sum "$internal/service.json")
+        test "$updated" != "$config_digest"
+        grep -qF 'offline.invalid' "$internal/service.json"
+        config_digest=$updated
+        test "$(ls -A "$internal")" = service.json
+        echo 'PASS P6-08 updated configuration with neither USB nor internal client'
+    fi
     reject_volume ddns-start "$ID"
     reject_volume ddns-restore "$ID"
     test -z "$(ls -A "$M")"

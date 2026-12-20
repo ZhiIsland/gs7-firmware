@@ -57,6 +57,9 @@ docker run "${opts[@]}" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
   cc -std=c11 -Wall -Wextra -Werror -static -Os /ubi.c -o root/mkvol-test
   if test -f /ddns.tar.gz; then
     echo "98ab717c0519096f98dbca59f423092e038e4ced5d284d086438437c3b3a3173  /ddns.tar.gz" | sha256sum -c -
+    # The unprivileged guest curl fixture reads only this pinned archive.
+    cp /ddns.tar.gz root/release
+    chmod 444 root/release
     tar xOzf /ddns.tar.gz ddns-go >root/client
     echo "0ca6d53041c715a2af858cd448b4f77a08e2e210bfdb44f7807253f27dc1861b  root/client" | sha256sum -c -
   fi
