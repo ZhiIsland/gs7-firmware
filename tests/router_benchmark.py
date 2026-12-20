@@ -282,7 +282,7 @@ def network_trend(source):
 
 
 def memory_trend(source):
-    rows, _, duration = samples(source, {'uptime_s', 'MemAvailable', *COUNTERS})
+    rows, _, duration = samples(source, {'uptime_s', 'MemAvailable', 'SwapTotal', 'SwapFree', *COUNTERS})
     consecutive = duration is not None
     available = [r.get('MemAvailable') for r in rows]
     valid = [v for v in available if v is not None]
@@ -294,6 +294,19 @@ def memory_trend(source):
                           'minimum_observed': min(valid, default=None),
                           'maximum_observed': max(valid, default=None), 'delta': delta,
                           'net_per_hour': round(delta * 3600 / duration, 3) if delta is not None else None},
+    }
+    # Swap capacity can change during a run. Pair readings within a sample,
+    # never subtract a free reading from a different sample's capacity.
+    pairs = [(row.get('SwapTotal'), row.get('SwapFree')) for row in rows]
+    known = [(total, total-free) for total, free in pairs
+             if total is not None and free is not None and free <= total]
+    report['swap_KiB'] = {
+        'observed': len(known),
+        'invalid': sum(total is not None and free is not None and free > total for total, free in pairs),
+        'enabled_samples': sum(total > 0 for total, _ in known),
+        'max_capacity_observed': max((total for total, _ in known), default=None),
+        'peak_used_observed': max((used for _, used in known), default=None),
+        'peak_percent_observed': max((round(100*used/total, 3) for total, used in known if total), default=None),
     }
     for key in COUNTERS:
         values = [row.get(key) for row in rows]
@@ -331,6 +344,15 @@ def test_memory():
         assert summary['duration_s'] == 3600 and summary['available_KiB']['net_per_hour'] == -200
         assert summary['pswpin']['delta'] == 2 and summary['pswpout']['per_hour'] == 8
         assert summary['oom_kill']['delta'] == 1
+        assert summary['swap_KiB']['peak_used_observed'] is None
+        usage = []
+        for i, (total, free) in enumerate([(0, 0), (1024, 0), (4096, 2048), (512, 513)]):
+            (root/'meminfo').write_text(f'SwapTotal: {total} kB\nSwapFree: {free} kB\n')
+            usage.append(dict(capture(), uptime_s=i))
+        assert summarize(usage)['swap_KiB'] == {
+            'observed': 3, 'invalid': 1, 'enabled_samples': 2, 'max_capacity_observed': 4096,
+            'peak_used_observed': 2048, 'peak_percent_observed': 100}
+        assert summarize([usage[0], usage[3]])['swap_KiB']['peak_percent_observed'] is None
         (root/'meminfo').write_text('MemAvailable: 2 MB\n')
         (root/'vmstat').write_text('oom_kill 0\noom_kill 0\npswpin -1\n')
         bad = capture()

@@ -39,15 +39,15 @@ while [ "$count" -gt 0 ]; do
     }
     function item(key) {return seen[key] ? data[key] : "null"}
     FILENAME ~ /\/uptime$/ {take("uptime_s", $1, $1 ~ /^(0|[1-9][0-9]*)([.][0-9]+)?$/)}
-    FILENAME ~ /\/meminfo$/ && $1=="MemAvailable:" {
-        take("MemAvailable", $2, NF==3 && $3=="kB" && $2 ~ /^(0|[1-9][0-9]*)$/)
+    FILENAME ~ /\/meminfo$/ && $1 ~ /^(MemAvailable|SwapTotal|SwapFree):$/ {
+        take(substr($1,1,length($1)-1), $2, NF==3 && $3=="kB" && $2 ~ /^(0|[1-9][0-9]*)$/)
     }
     FILENAME ~ /\/vmstat$/ && $1 ~ /^(pswpin|pswpout|oom_kill)$/ {
         take($1, $2, NF==2 && $2 ~ /^(0|[1-9][0-9]*)$/)
     }
     END {
-        printf "{\"uptime_s\":%s,\"MemAvailable\":%s,\"pswpin\":%s,\"pswpout\":%s,\"oom_kill\":%s}\n", \
-            item("uptime_s"),item("MemAvailable"),item("pswpin"),item("pswpout"),item("oom_kill")
+        printf "{\"uptime_s\":%s,\"MemAvailable\":%s,\"SwapTotal\":%s,\"SwapFree\":%s,\"pswpin\":%s,\"pswpout\":%s,\"oom_kill\":%s}\n", \
+            item("uptime_s"),item("MemAvailable"),item("SwapTotal"),item("SwapFree"),item("pswpin"),item("pswpout"),item("oom_kill")
     }' "$@" </dev/null
     count=$((count-1))
     if [ "$count" -gt 0 ]; then sleep "$period"; fi
