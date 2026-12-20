@@ -1,6 +1,6 @@
 # GS7 标准版升级与恢复核对
 
-**P1 仅完成官方文件核对，尚未演练恢复。** 适用中国区 GS7 标准版 3.0.0.6.102_58624，不适用于 Air、Pro 或 Pro Max。恢复出厂设置会重置配置，无法据此证明固件已回退。
+**已核对 GS7 手册、官方固件与救援工具，尚未演练恢复。** 适用中国区 GS7 标准版 3.0.0.6.102_58624，不适用于 Air、Pro 或 Pro Max。恢复出厂设置会重置配置，无法据此证明固件已回退。
 
 ## 原厂文件
 
@@ -12,7 +12,7 @@
 | [Windows 11 x64](https://www.asus.com.cn/support/api/product.asmx/GetPDDrivers?website=cn&model=GS7&osid=52) 和 [Windows 10 x64](https://www.asus.com.cn/support/api/product.asmx/GetPDDrivers?website=cn&model=GS7&osid=45) 救援模式 2.1.0.3 | `Rescue_2103.zip` · 1,315,130 | `474e81da30e3ccf419e2ffab27f7c2309017bbf1472ada85bf15c8faa411a30f` |
 
 - 官方 ZIP 内的 `GS7_3.0.0.6_102_58624-g130c8bd_514-g99923_M7EE.trx` 为 72,010,844 字节。本次实测其 SHA-256 为 `82e456c1698a76efe85dc460badb5f0d4bf04cc9f7e0f2e4db24801036c3d653`。本地 GPL 构建可能产生同名文件，摘要见[离线记录](validation.md)。恢复材料应单独保存，只采用官方固件包中的文件。
-- GS7 工具目录返回的救援工具链接含 `GT-AX6000`，压缩包内为 `Rescue_2103/Rescue.exe`。此目录名仅涉及工具，固件仍须匹配 GS7。
+- GS7 工具目录返回的救援工具链接含 `GT-AX6000`，压缩包内为 `Rescue_2103/Rescue.exe`。此目录名仅涉及工具，固件仍须匹配 GS7。压缩包中的安装程序为 1,834,959 字节，本地测得 SHA-256 为 `42addb742d88afbdac8fe60b74a7820a6bcf0d9da763ef88cd1fa971e8916c6e`。未运行安装程序。
 
 ## P1-03 本地只读核验
 
@@ -22,15 +22,27 @@
 python3 -B tools/check_recovery.py /path/to/FW_GS7_300610258624.zip /path/to/Rescue_2103.zip
 ```
 
-若另有已解压的待用文件，在命令末尾加 `--trx /path/to/firmware.trx`。工具读取本地普通文件，先核对固件 ZIP 的大小和 SHA-256，再在内存中读取唯一的 TRX 条目，核对条目名、大小和 SHA-256。救援工具核对整个 ZIP。它不会联网、写出解压文件、执行程序或访问路由器。
+若另有已解压的待用文件，在命令末尾加 `--trx /path/to/firmware.trx`。工具读取本地普通文件，先核对固件 ZIP 的大小和 SHA-256，再在内存中读取唯一的 TRX 条目，核对条目名、大小和 SHA-256。救援工具同样核对整个 ZIP、目录结构及其中的 Rescue.exe。可用 `--exe /path/to/Rescue.exe` 再核对单独解压的副本。它不会联网、写出解压文件、执行程序或访问路由器。
 
 所有指定文件匹配才返回 0。核验失败时停止使用这组文件，按官方目录复核型号和版本。已知本地构建会单独提示，其他同名但内容不同的文件也会被拒绝。通过只说明与本页记录一致，不能代替签名验证或恢复演练。
 
-## 升级与恢复边界
+## P1-03 · GS7 手册与恢复条件
 
-1. [华硕常规升级说明](https://www.asus.com.cn/support/faq/1008000/)支持管理界面在线更新或手动上传解压后的对应型号固件。更新期间保持供电。华硕提示部分必要版本可能联网自动升级。
-2. [华硕救援模式说明](https://www.asus.com.cn/support/faq/1000814/)将 Firmware Restoration 用于更新失败等异常情况，通用示例采用 RT-AC68U、有线网络和 Windows 工具。GS7 的具体端口、网卡设置、按键时序和灯态仍需逐项确认。未核实 macOS 工具。
-3. 58624 发布说明未确认同版重刷、降级、第三方镜像签名要求或救援模式接受范围。不能从版本列表、完整性校验或工具上架推断支持这些操作。
+[华硕 GS7 手册目录](https://www.asus.com.cn/support/api/product.asmx/GetPDManual?website=cn&model=GS7)提供[完整手册 C26442](https://dlcdnets.asus.com.cn/pub/ASUS/wireless/GS7/C26442_ROG_STRIX_GS7_UM_V1_WEB.pdf?model=GS7)和[快速指南 C25495](https://dlcdnets.asus.com.cn/pub/ASUS/wireless/GS7/C25495_GS7_QSG_PRINT.pdf?model=GS7)。以下页码指完整手册。
+
+- **第 6–7 页**区分 WPS、Reset、2.5G LAN 和 WAN。电源指示灯慢闪表示救援模式，常亮表示设备就绪。请对照手册中的图辨认电源灯和按键。
+- **第 21 页**直接链接[常规升级](https://www.asus.com.cn/support/faq/1008000/)、[救援模式](https://www.asus.com.cn/support/faq/1000814/)、[升级失败排查](https://www.asus.com.cn/support/faq/1030652/)和[配置备份](https://www.asus.com.cn/support/faq/1001376/)。这些说明沿用通用示例。
+- **配置备份**应保存在本地受保护的位置。华硕提醒，勾选删除密码后导出的配置可能导致原密码无法登录。请勿将脱敏副本作为唯一恢复备份，勿将配置文件提交到仓库。准备好手动重建联网设置所需的资料。
+
+### 设备所有者核对原厂恢复时使用
+
+仅适用于升级失败或固件异常后的原厂恢复。正常升级按常规升级说明执行。救援工具可用不代表支持第三方镜像。若正常管理页拒绝开发样本，请停止，不要改用救援模式强刷。
+
+1. 先在 Windows 电脑离线备好按型号核对的官方 ZIP、解压的官方 TRX 和 Firmware Restoration，记录网卡原有配置。厂商示例用网线直连 LAN，电脑 IPv4 设为 `192.168.1.10`，掩码 `255.255.255.0`。这是恢复时的电脑地址，与日常路由器管理地址分开。
+2. 仅在确定更新已经失败且没有写入进行时，按华硕救援说明执行。厂商指引为断电后按住 Reset 再接通电源，观察电源灯慢闪再松开。未见对应灯态或工具不能识别时先核对型号、网卡和网线。没有确认 GS7 必须使用特定编号的 LAN 口。
+3. 只选与机型匹配的已解压原厂固件。开始恢复后保持供电和有线连接，等设备完成重启。恢复电脑原有网卡配置，再检查版本、登录、DHCP、WAN 和无线。工具提示成功仍需检查设备实际状态。
+
+上述步骤来自厂商资料，未在 GS7 实测。未核实 macOS 救援工具。58624 发布说明没有确认同版重刷、降级、第三方镜像签名要求或救援模式接受范围。
 
 ## 实机前清单
 

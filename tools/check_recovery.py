@@ -28,7 +28,14 @@ TRX = Reference(
     "GS7_3.0.0.6_102_58624-g130c8bd_514-g99923_M7EE.trx", 72010844,
     "82e456c1698a76efe85dc460badb5f0d4bf04cc9f7e0f2e4db24801036c3d653",
 )
+EXE = Reference(
+    "Rescue_2103/Rescue.exe", 1834959,
+    "42addb742d88afbdac8fe60b74a7820a6bcf0d9da763ef88cd1fa971e8916c6e",
+)
 LOCAL_BUILDS = {
+    "4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293": "本地 GPL 基线",
+    "a242ea24ec52a302bc07baee032ca4f60f7033dfd2cd75e2caac956a44704f07": "4da7181 标准版离线样本",
+    "6bc23b4cf2e957f18afc1504a226419eff116b478e06792681f742e05ed816ae": "4da7181 紧凑版离线样本",
     "f76dcde5210adc68449bb9b0cd7df52acad310a3806524c291787c52fed7b8dc": "本地 GPL 基线",
     "bf640c6508659fbfa44cb5cf63c28bcf06284b6502b330c69814e7790612080f": "改版离线样本",
 }
@@ -55,14 +62,18 @@ def verify(stream, expected):
 
 def verify_package(stream, expected):
     verify(stream, expected)
-    if expected != FIRMWARE:
+    if expected == FIRMWARE:
+        names, member = [TRX.name], TRX
+    elif expected == RESCUE:
+        names, member = ["Rescue_2103/", EXE.name], EXE
+    else:
         return
     stream.seek(0)
     with zipfile.ZipFile(stream) as archive:
-        if archive.namelist() != [TRX.name]:
-            raise ValueError("固件压缩包内容与原厂清单不符")
-        with archive.open(TRX.name) as image:
-            verify(image, TRX)
+        if archive.namelist() != names:
+            raise ValueError("压缩包内容与原厂清单不符")
+        with archive.open(member.name) as data:
+            verify(data, member)
 
 
 def open_regular(path, flags):
@@ -81,10 +92,13 @@ def main(argv=None):
     parser.add_argument("firmware", help=FIRMWARE.name)
     parser.add_argument("rescue", help=RESCUE.name)
     parser.add_argument("--trx", help="额外核验已解压的待用 TRX 文件")
+    parser.add_argument("--exe", help="额外核验已解压的 Rescue.exe，不运行程序")
     args = parser.parse_args(argv)
     checks = [(args.firmware, FIRMWARE), (args.rescue, RESCUE)]
     if args.trx is not None:
         checks.append((args.trx, TRX))
+    if args.exe is not None:
+        checks.append((args.exe, EXE))
     for path, expected in checks:
         try:
             with open(path, "rb", opener=open_regular) as stream:
@@ -94,8 +108,9 @@ def main(argv=None):
             print(f"拒绝核验 {expected.name}，{message}", file=sys.stderr)
             return 1
         print(f"通过 {expected.name}  {expected.digest}")
-        if expected == FIRMWARE:
-            print(f"通过压缩包内 {TRX.name}  {TRX.digest}")
+        if expected in (FIRMWARE, RESCUE):
+            member = TRX if expected == FIRMWARE else EXE
+            print(f"通过压缩包内 {member.name}  {member.digest}")
     print("所选文件与记录一致。尚未验证设备接受性或实机恢复。")
     return 0
 

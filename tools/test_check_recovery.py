@@ -19,18 +19,20 @@ def package(names, data):
     result = io.BytesIO()
     with zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in names:
-            archive.writestr(name, data)
+            archive.writestr(name, b"" if name.endswith("/") else data)
     return result.getvalue()
 
 
 class RecoveryTest(unittest.TestCase):
     def setUp(self):
         self.trx = b"official sample"
-        self.rescue = b"rescue sample"
+        self.exe = b"rescue sample"
+        self.rescue = package(["Rescue_2103/", check.EXE.name], self.exe)
         self.firmware = package([check.TRX.name], self.trx)
         self.refs = {
             "FIRMWARE": reference(check.FIRMWARE.name, self.firmware),
             "RESCUE": reference(check.RESCUE.name, self.rescue),
+            "EXE": reference(check.EXE.name, self.exe),
             "TRX": reference(check.TRX.name, self.trx),
         }
 
@@ -47,13 +49,15 @@ class RecoveryTest(unittest.TestCase):
             args = ["fw", "rescue"]
             if check.TRX.name in files:
                 args.extend(["--trx", check.TRX.name])
+            if check.EXE.name in files:
+                args.extend(["--exe", check.EXE.name])
             result = check.main(args)
         return result, output.getvalue()
 
     def test_documented_references(self):
         docs = Path(__file__).resolve().parents[1] / "docs"
         recovery = (docs / "recovery.md").read_text(encoding="utf-8")
-        for item in (check.FIRMWARE, check.RESCUE, check.TRX):
+        for item in (check.FIRMWARE, check.RESCUE, check.TRX, check.EXE):
             self.assertIn(item.name, recovery)
             self.assertIn(f"{item.size:,}", recovery)
             self.assertIn(item.digest, recovery)
@@ -66,6 +70,18 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.cli(files)[0], 0)
         files[check.TRX.name] = self.trx
         self.assertEqual(self.cli(files)[0], 0)
+
+    def test_rescue_member_and_extracted_copy(self):
+        files = {"fw": self.firmware, "rescue": self.rescue, check.EXE.name: self.exe}
+        self.assertEqual(self.cli(files)[0], 0)
+        files[check.EXE.name] = b"!" + self.exe[1:]
+        self.assertEqual(self.cli(files)[0], 1)
+        for data in (package(["Rescue_2103/", "unexpected.exe"], self.exe),
+                     package(["Rescue_2103/", check.EXE.name], b"!" + self.exe[1:]),
+                     package(["Rescue_2103/", check.EXE.name, "extra"], self.exe)):
+            with self.subTest(size=len(data)):
+                self.refs["RESCUE"] = reference(check.RESCUE.name, data)
+                self.assertEqual(self.cli({"fw": self.firmware, "rescue": data})[0], 1)
 
     def test_wrong_zip_size_or_hash(self):
         for key, original in (("fw", self.firmware), ("rescue", self.rescue)):
