@@ -138,6 +138,9 @@ def main(image, paths):
                 for marker in ('compatibility.json', 'beforeDownload', 'expireOffers'):
                     if marker not in page:
                         raise ValueError('missing market policy ' + marker)
+            if '2932ee0' in enabled:
+                if page.count('class="marketGridGS"') != 2 or 'marketIconGS' not in page:
+                    raise ValueError('missing device or panel grid')
             boundary(base, tree, off, PROGRAMS, helpers)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:
