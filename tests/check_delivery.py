@@ -1,4 +1,4 @@
-"""Read-only comparison of the pinned GS7 1aace1b delivery with official 58624."""
+"""Read-only comparison of one pinned GS7 delivery with official 58624."""
 from pathlib import Path
 import re
 import sys
@@ -14,7 +14,8 @@ from classify_baselines import module_order
 
 # GS7 branch in uboot-mtk/include/configs/mt7988.h
 LIMIT = 570 * 124 * 1024
-SAMPLES = {sha: name for sha, name in LOCAL_BUILDS.items() if name.startswith('1aace1b ')}
+BATCHES = {pin: {sha: name for sha, name in LOCAL_BUILDS.items() if name.startswith(pin + ' ')}
+           for pin in ('1aace1b', '152620d')}
 KERNEL = 'ff4621f159c13961765ef949ba7ebc11beb2cf1a3821ba135304bb97f4954e1a'
 
 
@@ -24,8 +25,7 @@ def check_size(size):
 
 
 def identify(paths):
-    expected = {TRX.digest, *SAMPLES}
-    if len(SAMPLES) != 4 or len(paths) != 5:
+    if len(paths) != 5:
         raise ValueError('expected stock and four different samples')
     found = {}
     for path in paths:
@@ -33,10 +33,18 @@ def identify(paths):
             raise ValueError('expected regular file')
         check_size(path.stat().st_size)
         sha = digest(path.read_bytes())
-        if sha not in expected or sha in found:
+        if sha in found or (sha != TRX.digest and sha not in LOCAL_BUILDS):
             raise ValueError('unknown or repeated image')
         found[sha] = path
+    batch_samples(found)
     return found
+
+
+def batch_samples(files):
+    for samples in BATCHES.values():
+        if len(samples) == 4 and set(files) == {TRX.digest, *samples}:
+            return samples
+    raise ValueError('mixed or unsupported delivery')
 
 
 def dependencies(data):
@@ -96,7 +104,7 @@ def main(paths):
     print('58624 kernel SHA-256', digest(stock_kernel))
     official, original = inspect(stock)
     print('58624', 'bytes', official['bytes'], 'remaining', LIMIT - official['bytes'])
-    for sha, label in SAMPLES.items():
+    for sha, label in batch_samples(files).items():
         path = files[sha]
         record, tree = inspect(path)
         parts = record['components']

@@ -176,6 +176,13 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             delivery.dependencies(b'a: b\na: c\n')
 
+    def test_no_cross_batch_mixing(self):
+        a, b = delivery.BATCHES.values()
+        for batch in (a, b):
+            self.assertEqual(delivery.batch_samples([delivery.TRX.digest, *batch]), batch)
+        with self.assertRaises(ValueError):
+            delivery.batch_samples([delivery.TRX.digest, *list(a)[:2], *list(b)[2:]])
+
     def test_wrong_delivery(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'GS7.trx'

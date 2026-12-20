@@ -45,6 +45,11 @@ jobs:
           python3 tests/async_memory.py
           python3 tests/sdk.py
           node tests/bundle.cjs
+          python3 -B tests/uptime.py
+          python3 -B tests/schedule.py
+          python3 -B tests/traffic.py
+          node tests/traffic.cjs
+          node tests/speed.cjs
           python3 tests/package_repair.py
           python3 tests/package_lock.py
           python3 tests/package_upgrade.py

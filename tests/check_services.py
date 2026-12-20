@@ -1,15 +1,35 @@
-"""P9-03. Compare startup paths of the 1aace1b samples, stock and GPL baseline."""
+"""P9-03. Compare startup paths of one pinned batch, stock and GPL baseline."""
 from pathlib import Path
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from check_delivery import identify, SAMPLES, TRX
+from check_delivery import identify, batch_samples, TRX
 from compare_builds import digest, inspect, inventory, tool
 from service_boundary import ENTRIES, HELPERS, boundary, changes, closure, scripts
 from uu_off import PROGRAMS
 
 BASE_SHA = 'd7159150d4abac0030f81ef071c8916d5448373ff2a0e22f01f3268d3c2b993a'
+
+
+def diagnostics(root):
+    page = (root / 'www/GS7_Center.asp').read_bytes()
+    service = (root / 'usr/sbin/httpd').read_bytes()
+    for text in ('function trafficRates(', 'function mountSpeed(', 'planResultGS', "postCenter('schedule:'",
+                 "runDiagnostic(signal,'uptime')", 'uptime-1.0.tar.gz', 'diagnosticCancel',
+                 '/images/New_ui/GT-bg_header_18.png'):
+        if text.encode() not in page:
+            raise ValueError('missing diagnostics UI: ' + text)
+    for token in (b'cancel:memcheck:', b'cancel:uptime:', b'install:uptime', b'poll:uptime:',
+                  b'start:uptime', b'"diagnosticCancel":true', b'"traffic":[', b'schedule:',
+                  b'schedule_busy', b'ntp_ready'):
+        if token not in service:
+            raise ValueError('missing diagnostics handler marker')
+    background = root / 'www/images/New_ui/GT-bg_header_18.png'
+    if digest(background.read_bytes()) != 'd01330ebaa02f538028ba5ecceb00bb0ba12cd590108f330520526db0ad44eaa':
+        raise ValueError('unexpected speed test asset')
+    print('diagnostic markers and speed asset present, page and httpd SHA-256',
+          digest(page), digest(service))
 
 
 def main(image, paths):
@@ -40,11 +60,13 @@ def main(image, paths):
     diff = changes(base, official)
     print('official vs GPL, different service files', sorted(diff & reference.keys()),
           'different configuration permissions/owners', sorted(diff & config))
-    for sha, label in SAMPLES.items():
+    for sha, label in batch_samples(files).items():
         off = '关闭 UU' in label
 
         def sample(root, tree):
             audit(root, tree)
+            if label.startswith('152620d '):
+                diagnostics(root)
             boundary(base, tree, off, PROGRAMS)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:

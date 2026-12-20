@@ -17,7 +17,15 @@ with tempfile.TemporaryDirectory() as temp:
     html = (www/'GS7_Center.asp').read_text()
     assert menu.read_text().index('menu_GS7Center') < menu.read_text().index('menu_Setting')
     assert 'gs7_center.cgi' in html and 'apply.cgi' not in html
-    assert 'start:memcheck' in html and 'poll:memcheck:' in html and 'memcheckAsync' in html
+    for token in ("runDiagnostic(signal,idType='memcheck')", "runDiagnostic(signal,'uptime')",
+                  "'start:'+idType", "'poll:'+idType+':'+id", "'cancel:'+idType+':'+id",
+                  'memcheckAsync', 'uptimeAsync', 'diagnosticCancel', 'uptime-1.0.tar.gz',
+                  'function trafficRates(', 'function mountSpeed(', 'speedStartGS',
+                  '/images/New_ui/GT-bg_header_18.png', 'planResultGS', "postCenter('schedule:'"):
+        assert token in html, token
+    assert '/*SPEED*/' not in html and '/*TRAFFIC*/' not in html
+    for header in ('traffic.h', 'schedule.h'):
+        assert '/src/' + header in (center/'src/native.sh').read_text()
     assert '/src/async_memory.h' in (center/'src/native.sh').read_text()
     assert '/*SCRIPT*/' not in html and '/*CHART*/' not in html
     assert '/*BUNDLE*/' not in html and '/*SPACE*/' not in html

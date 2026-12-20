@@ -508,3 +508,42 @@ CI 使用合成样本检查内核长度、截断、尾部填充、头部、版�
 ## P9-03 四版启动脚本与网络服务复核
 
 [无外接存储时的启动文件与网络服务](optimization.md#p9-03-无外接存储时的启动文件与网络服务)记录官网 58624、P1-01 基线与中心 1aace1b 四版对照结果。六组均通过 66 个脚本和 17 个服务入口的静态检查。关闭 UU 两版的 rc 和 ntp 与预期摘要一致。未实际启动华硕系统或连接网络，M02、M11 仍待实机验证。
+
+## P3-04、P7-12、P7-13 运行时间、任务取消、接口流量、局域网测速与每日检查
+
+[固件 a9dd79e](https://github.com/ZhiIsland/gs7-firmware/commit/a9dd79ed57db6fd054ff7976b3c6ab2c2cd19bc6) 固定[软件中心 152620d](https://github.com/ZhiIsland/gs7-center/commit/152620df52867bf72d06688808046177d6e9fc5b)。只读复用 P1-01 基线 58624，未重建内核或工具链。四版共用本批编译的 ARM64 后台与辅助程序，单独打包和回读。镜像仍仅供离线分析。
+
+| 选择 | 字节 | 较 1aace1b 同版增加 | SHA-256 |
+|---|---:|---:|---|
+| 标准保留 UU | 67,916,076 | 11,588 | `137a9e1a929cdb92967c89c8f1f73148bb31d6c7792cc740591b782f6200ecd0` |
+| 紧凑保留 UU | 67,750,908 | 11,420 | `14e2f4af8f9cfcdc96c60b64f48775293d6cfffe3c9706b566ac6f7da6f7670f` |
+| 标准关闭 UU | 67,912,216 | 11,596 | `bce124ba77dc06087350cbb10fed04cad9b2bf828924cd960eac614d186fca16` |
+| 紧凑关闭 UU | 67,747,068 | 11,432 | `d6a4ea3ce220bf076aaecf834be72cf8a92e83089f7641e8fb2ef8dd795a2dd8` |
+
+同一布局、同一 UU 设置下，逐个对比前后两批解压目录，忽略时间后仅两项有变化。四版读回的软件中心页面 SHA-256 均为 `241156a84ab781860675778ff67f23f5f7090f151780453635767f71b379f143`，后台 httpd 均为 `2773df05ee9aac98fe92e729a4e0d563d371a5e0d5e28155ebd43fd7a1a8f54f`。检查了页面中运行时间压缩包、任务取消、接口统计、下载测速与每日计划入口，httpd 中对应的设备操作标记，以及原厂测速图片的摘要。测速由浏览器读取现有资源，不新增下载端口。
+
+四版与原厂对照通过启动头、设备树、早期归档、三项模块可执行段及 155 项模块依赖的静态检查。与本地基线对照通过 66 个脚本、97 个配置路径和 17 个核心服务入口复核。固件静态检查不能证明真实设备上的后台心跳、校时、速率准确度、无盘启动、升级接受性或恢复能力。
+
+### 本批复核
+
+在固件仓执行以下命令重建四版。每次会产生独立目录，重新打包的时间戳与摘要可能不同。
+
+```sh
+GS7_VOLUME=gs7-58624-p1-01 GS7_BASE_SHA256=4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293 GS7_BATCH=all bash build.sh
+```
+
+下方命令只用于已保存的这一批文件，示例沿用本次输出目录名。按摘要识别官网 TRX 和同批四版样本，拒绝批次混用。旧批 1aace1b 的复核命令仍可单独使用。
+
+```sh
+docker volume inspect gs7-58624-p1-01 >/dev/null &&
+docker run --rm --pull=never --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=1g --memory=3g --cpus=4 \
+  -v gs7-58624-p1-01:/work:ro -v "$PWD/tests:/audit/tests:ro" -v "$PWD/tools:/audit/tools:ro" \
+  -v "$PWD/out/GS7-1aace1b/recovery-official:/original:ro" \
+  -v "$PWD/out/gs7-58624-p1-01/batch-152620df5286.quCIKy:/batch:ro" gs7-58624:audit sh -ec '
+    set -- /original/*.trx /batch/*/*.trx
+    python3 -B /audit/tests/check_services.py \
+      /work/src/asuswrt/release/src-mtk-7988_7990/router/aarch64-musl/target.image "$@"
+    python3 -B /audit/tests/check_delivery.py "$@"
+  '
+```
