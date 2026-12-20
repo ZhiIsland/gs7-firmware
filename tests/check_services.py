@@ -79,8 +79,13 @@ def main(image, paths):
 
         def sample(root, tree):
             audit(root, tree)
-            if label.startswith(('152620d ', '70786f5 ')):
-                diagnostics(root, label.startswith('70786f5 '))
+            if label.startswith(('152620d ', '70786f5 ', '131e297 ')):
+                diagnostics(root, not label.startswith('152620d '))
+            if label.startswith('131e297 '):
+                page = (root / 'www/GS7_Center.asp').read_text()
+                for marker in ('memManageGS', 'memDetailGS', 'function memoryDetails(', '显示设置'):
+                    if marker not in page:
+                        raise ValueError('missing diagnostic detail action')
             boundary(base, tree, off, PROGRAMS)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:

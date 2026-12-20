@@ -70,3 +70,6 @@
 !/tests/test_service_boundary.py
 
 !/tests/device_fixtures.py
+
+!/tools/batch_report.py
+!/tools/test_batch_report.py

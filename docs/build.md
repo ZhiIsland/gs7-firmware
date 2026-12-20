@@ -120,3 +120,9 @@ GS7_VM_MODE=diskless GS7_VOLUME=gs7-58624-p1-01 \
 ## P9-08 内置容量读数
 
 在上述虚拟机命令中提供 SDK 卷和固定客户端。有盘和无盘都要出现 `PASS capacity snapshot initial`，同一条状态响应里内置存储、开关恢复和 DDNS-Go 的可用容量必须一致。无盘模式还要求只读挂载时不显示可写空间，重新挂载后出现 `PASS capacity snapshot remounted`。最后核对 `GS7_VM_PASS`。调用次数由中心仓的 `tests/storage_snapshot.py` 在隔离环境单独统计。
+
+## 批量核对四版构建记录
+
+在仓库根目录执行 `python3 -B tools/batch_report.py 本批目录 --previous 上批目录`。目录取构建输出中的 `Batch verified` 路径。省略上批目录时以本批标准保留 UU 版为参照。
+
+工具只读检查每个版本的机型、布局、UU 开关、两仓提交、基线和构建脚本摘要，重算四份 TRX 的 SHA-256 并核对各自两份记录。输出 Markdown 表格，不写入发布文件。缺项、混批、重复或多余的镜像都将停止检查。它只能确认本地记录与文件一致，不能验证签名、来源、可刷写性或实机运行。
