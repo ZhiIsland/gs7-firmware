@@ -33,7 +33,7 @@
 
 > **暂无可刷写的固件下载。** 上图为软件中心的模拟界面。现有镜像只做了离线检查，尚未完成实机启动与恢复验证。请勿将自行编译的文件当作官方恢复镜像。
 
-[华硕官方固件](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/) · [恢复文件核对](docs/recovery.md) · [查看验证范围](docs/validation.md) · [实机验收表](docs/acceptance.md)
+[华硕官方固件](https://rog.asus.com.cn/networking/rog-strix-gs7/helpdesk_bios/) · [离线核对页面](docs/recovery.html) · [恢复文件说明](docs/recovery.md) · [查看验证范围](docs/validation.md) · [实机验收表](docs/acceptance.md)
 
 ## 获取源码
 

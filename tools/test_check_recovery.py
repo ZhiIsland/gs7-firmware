@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -108,6 +109,17 @@ class RecoveryTest(unittest.TestCase):
         self.assertIn("本地 GPL 基线", message)
         files[check.TRX.name] = b"!" + self.trx[1:]
         self.assertEqual(self.cli(files)[0], 1)
+
+    def test_offline_page_references(self):
+        page = (Path(__file__).resolve().parents[1] / "docs/recovery.html").read_text(encoding="utf-8")
+        def constant(name):
+            value = page.split(f"const {name} = ", 1)[1]
+            return json.JSONDecoder().raw_decode(value)[0]
+        self.assertEqual(constant("originals"), [list(item) for item in
+                         (check.FIRMWARE, check.RESCUE, check.TRX, check.EXE)])
+        self.assertEqual(constant("samples"), check.LOCAL_BUILDS)
+        self.assertIn("default-src 'none'", page)
+        self.assertNotIn("<script src=", page)
 
     def test_reject_non_regular_input(self):
         with self.assertRaises(ValueError):

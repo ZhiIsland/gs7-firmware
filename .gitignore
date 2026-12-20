@@ -60,3 +60,4 @@
 !/tests/network_sample.sh
 !/tests/test_network_sample.py
 !/tests/test_variant_build.py
+!/docs/recovery.html

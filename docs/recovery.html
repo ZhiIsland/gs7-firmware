@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GS7 原厂恢复文件核对</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5fa;color:#162841;font:16px/1.65 system-ui}
+main{max-width:740px;margin:auto;padding:32px 16px}
+header{color:#245b94;font-weight:650}
+h1{margin:8px 0;font-size:clamp(23px,5vw,34px)}
+p{margin:8px 0 16px}
+section,aside{padding:18px;border-radius:14px;margin:18px 0}
+section{background:white;border:1px solid #dce4f0}
+aside{background:#fff2d9;color:#733f00}
+button{border:0;border-radius:9px;padding:12px 18px;font:inherit;background:#184f92;color:white;cursor:pointer}
+button:disabled{opacity:.6}
+output{display:block;margin-top:12px;font-weight:650}
+ul{margin:0;padding:0;list-style:none}
+li{padding:14px 0;border-top:1px solid #dce4f0;overflow-wrap:anywhere}
+li b{display:block}
+[data-ok="true"]{color:#086044}
+[data-ok="false"]{color:#a12c24}
+small,summary{color:#455b74}
+code{font-size:13px;overflow-wrap:anywhere}
+</style>
+<main>
+<header>华硕 GS7 标准版　/　中国区　/　58624</header>
+<h1>选对原厂恢复文件了吗？</h1>
+<p>从电脑里选择原厂固件压缩包、解压后的固件或 Windows 救援工具。可以一次选多个。文件只在本机核对，不会上传、运行或写入路由器。</p>
+<aside>只适用于中国区 GS7 标准版。Air、Pro 和 Pro Max 请勿使用。文件一致也不能保证路由器能恢复。若设备拒绝改版文件，请停止操作。</aside>
+<section>
+<input hidden type="file" multiple id="files">
+<button id="pick" disabled>选择文件核对</button>
+<output id="status" role="status">需要支持本地文件核对的浏览器，请用新版 Edge 或 Chrome 打开。</output>
+<ul id="results"></ul>
+</section>
+<details><summary>这次可以核对哪些文件？</summary><ul id="refs"></ul></details>
+<p><small>依据华硕 GS7 官方下载目录及对应压缩包中的文件。只比较你选中的文件，不解压、不检查电脑上的其他文件。请从可信来源取得本页和原厂材料。</small></p>
+</main>
+<script>
+'use strict';
+const originals = [
+  [
+    "FW_GS7_300610258624.zip",
+    71997969,
+    "f7a2d5f55b8cc6c884aa5b9e17e12759ec7c88b776c2adc37f39e18eee79e90e"
+  ],
+  [
+    "Rescue_2103.zip",
+    1315130,
+    "474e81da30e3ccf419e2ffab27f7c2309017bbf1472ada85bf15c8faa411a30f"
+  ],
+  [
+    "GS7_3.0.0.6_102_58624-g130c8bd_514-g99923_M7EE.trx",
+    72010844,
+    "82e456c1698a76efe85dc460badb5f0d4bf04cc9f7e0f2e4db24801036c3d653"
+  ],
+  [
+    "Rescue_2103/Rescue.exe",
+    1834959,
+    "42addb742d88afbdac8fe60b74a7820a6bcf0d9da763ef88cd1fa971e8916c6e"
+  ]
+];
+const samples = {
+  "ad6d050c6b7e6711a507390d33569ef7341c2e5379352f7ce6b0f59245af6b90": "458d87d 标准版离线样本",
+  "1c808616ee20655ff7e14f8b5349d1cfe0b225d6eddb8c4d71cf6a1ae7b1ddce": "458d87d 紧凑版离线样本",
+  "b66d37596c56395336b2282dac6db607849430e44e2f92e2137ddb90c6358a7e": "458d87d 标准关闭 UU版离线样本",
+  "7593739db971402f52b36de3ef9e87395c7f4219b75b63b814dd695a05dc5e86": "458d87d 紧凑关闭 UU版离线样本",
+  "4ba9a9ad5bd6f2a550e5b0d47ed104ac83590dc54814f2b5cc82de7ebb616293": "本地 GPL 基线",
+  "a242ea24ec52a302bc07baee032ca4f60f7033dfd2cd75e2caac956a44704f07": "4da7181 标准版离线样本",
+  "6bc23b4cf2e957f18afc1504a226419eff116b478e06792681f742e05ed816ae": "4da7181 紧凑版离线样本",
+  "f76dcde5210adc68449bb9b0cd7df52acad310a3806524c291787c52fed7b8dc": "本地 GPL 基线",
+  "bf640c6508659fbfa44cb5cf63c28bcf06284b6502b330c69814e7790612080f": "改版离线样本"
+};
+const names = ['原厂固件压缩包','Windows 救援工具压缩包','解压后的原厂固件','解压后的救援工具'];
+const byId=id=>document.getElementById(id);
+const pick=byId('pick'), input=byId('files'), statusLine=byId('status'), results=byId('results');
+function append(parent,tag,text){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  parent.append(el);
+  return el;
+}
+originals.forEach(([file,size,hash],i)=>{
+  const item=append(byId('refs'),'li',file);
+  append(item,'b',names[i]+' · '+size.toLocaleString('zh-CN')+' 字节');
+  append(item,'code','SHA-256 '+hash);
+});
+async function inspect(file){
+  const item=append(results,'li',file.name);
+  let message='文件不匹配，请勿用于恢复。请从华硕 GS7 官方下载页重新获取。';
+  let ok=false;
+  if(file.size>0 && file.size<=Math.max(...originals.map(row=>row[1]))){
+    try{
+      const data=await file.arrayBuffer();
+      const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+      const digest=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+      const i=originals.findIndex(([,size,hash])=>size===data.byteLength && hash===digest);
+      if(i>=0){
+        ok=true;
+        message='内容一致 · '+names[i]+'。请核对型号和地区。';
+        if(file.name!==originals[i][0].split('/').pop())message+='文件名与原件不同，请核实来源。';
+      }else if(samples[digest]){
+        message='检测到'+samples[digest]+'，禁止当作原厂恢复文件。';
+      }
+    }catch{
+      message='未能读取文件。请确认文件已下载到本机，再重新选择。';
+    }
+  }
+  append(item,'b',message).dataset.ok=String(ok);
+  return ok;
+}
+pick.onclick=()=>input.click();
+input.onchange=async()=>{
+  const files=Array.from(input.files);
+  input.value='';
+  results.replaceChildren();
+  delete statusLine.dataset.ok;
+  if(!files.length||files.length>8){
+    statusLine.textContent='请一次选择 1 到 8 个文件。';
+    return;
+  }
+  pick.disabled=true;
+  let matches=0;
+  try{
+    for(const file of files){
+      statusLine.textContent='正在核对 '+file.name;
+      if(await inspect(file))matches++;
+    }
+    const rejected=files.length-matches;
+    statusLine.dataset.ok=String(rejected===0);
+    statusLine.textContent=rejected
+      ? '有 '+rejected+' 个文件不能确认是原厂文件，请勿使用。逐项查看下方结果。'
+      : '所选的 '+matches+' 个文件均与原厂记录一致。请确认机型。';
+  }catch{
+    statusLine.textContent='核对未完成，请重新选择文件。';
+  }finally{pick.disabled=false}
+};
+if(window.crypto?.subtle && window.File?.prototype.arrayBuffer){
+  pick.disabled=false;
+  statusLine.textContent='尚未选择文件。';
+}
+</script>
+</html>
