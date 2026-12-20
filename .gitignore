@@ -57,3 +57,5 @@
 
 !/tools/uu_off.py
 !/tests/uu_off.sh
+!/tests/network_sample.sh
+!/tests/test_network_sample.py

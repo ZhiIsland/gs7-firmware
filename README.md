@@ -20,7 +20,8 @@
 - **内置实用工具**　查看 CPU 和内存趋势、检查 JFFS 空间与硬件加速状态，直接打开路由表和网络日志。
 - **按需扩展**　从[插件市场](https://zhiisland.github.io/gs7-center/)获取内存诊断与个人监控面板。软件中心无需外置存储，启动时不等待市场连接。
 
-- **动态解析**　独立安装 DDNS-Go 后，可在原 HTTPS 后台配置 DNSPod 或 Cloudflare，手动启停并查看客户端报告。
+- **动态解析**　在原 HTTPS 后台在线安装或选择本地 DDNS-Go 压缩包，配置 DNSPod 或 Cloudflare，手动启停、查看报告和卸载。
+- **可选精简**　[构建选项](docs/optimization.md)支持紧凑布局和关闭 UU 游戏加速。默认保留原厂 UU 功能。未验证实机性能收益。
 - **可选存储与紧凑布局**　[USB 目录与交换空间](https://github.com/ZhiIsland/gs7-center/blob/main/handbook/reference/usb.md)均需明确启用。[紧凑布局](docs/optimization.md)保留原有功能，实际性能请按[采样指南](docs/benchmark.md)验证。
 
 ## 支持机型与下载

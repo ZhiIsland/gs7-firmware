@@ -16,6 +16,7 @@ jobs:
           for f in build.sh baseline/prepare.sh center/src/native.sh tests/stock_memory.sh tests/stock_ddns.sh tests/compact_rootfs.sh tests/usb_vm.sh; do bash -n "$f"; done
           sh -n tests/usb_vm_init.sh
           sh -n tests/memory_sample.sh
+          sh -n tests/network_sample.sh
           bash -n tests/uu_off.sh
           cc -std=c11 -Wall -Wextra -Werror -fsyntax-only tests/usb_vm_pages.c tests/usb_vm_ubi.c
           cc -std=c11 -Wall -Werror -fsyntax-only -Icenter/src tests/usb_vm_api.c
@@ -27,6 +28,7 @@ jobs:
           python3 -B tests/test_baseline_progress.py
           python3 -B tests/router_benchmark.py
           python3 -B tests/router_benchmark.py memory-test
+          python3 -B tests/test_network_sample.py
           python3 -B tools/test_classify_baselines.py
       - name: Check recovery references and synthetic rejection cases
         run: python3 -B tools/test_check_recovery.py
