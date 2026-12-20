@@ -15,7 +15,7 @@ from classify_baselines import module_order
 # GS7 branch in uboot-mtk/include/configs/mt7988.h
 LIMIT = 570 * 124 * 1024
 BATCHES = {pin: {sha: name for sha, name in LOCAL_BUILDS.items() if name.startswith(pin + ' ')}
-           for pin in ('1aace1b', '152620d', '70786f5', '131e297', '056e0aa', 'e4ed165', '37df9ab', 'dc300c3')}
+           for pin in ('1aace1b', '152620d', '70786f5', '131e297', '056e0aa', 'e4ed165', '37df9ab', 'dc300c3', '73e6738')}
 KERNEL = 'ff4621f159c13961765ef949ba7ebc11beb2cf1a3821ba135304bb97f4954e1a'
 
 
