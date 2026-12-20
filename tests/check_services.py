@@ -144,6 +144,9 @@ def main(image, paths):
             if '15ca00e' in enabled:
                 if 'id="installGS"' in page or 'marketGridGS article:hover' in page or 'marketInfoGS' not in page:
                     raise ValueError('expected icons and names only')
+            if '7b50571' in enabled:
+                if 'filterDialog.discard()' not in page or 'installed=false;repairable=false;bytes=null;smartUnconfirmed=true' not in page:
+                    raise ValueError('missing filter draft or SmartDNS recheck guard')
             boundary(base, tree, off, PROGRAMS, helpers)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:
