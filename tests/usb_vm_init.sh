@@ -94,8 +94,20 @@ readlink /sys/dev/block/"$D"
 mount -t ext4 -o nodev,nosuid /dev/sda "$M"
 chmod 700 "$M"
 umask 077
+# Only the explicit picker may enumerate eligible mounted media.
+picker=no
+rc=0
+list=$("$V" devices) || rc=$?
+case "$rc:$list" in
+    '0:{"ok":true,"state":"ready","devices":[]}') picker=yes ;;
+    '2:{"ok":false,"error":"usage"}') echo 'SKIP picker: legacy CLI' ;;
+    *) echo 'Unexpected picker response'; exit 1 ;;
+esac
 echo "$ID" > "$M/.gs7-volume-id"
 mount -o remount,ro "$M"
+if test "$picker" = yes; then
+    test "$("$V" devices)" = '{"ok":true,"state":"ready","devices":[]}'
+fi
 if "$V" prepare "$M" "$D" "$ID" example 1 0; then exit 1; fi
 mount -o remount,rw "$M"
 if "$V" prepare "$M" "$D" wrong-volume-1234 example 1 0; then exit 1; fi
@@ -132,6 +144,22 @@ operate(){
     done
     exit 1
 }
+if test "$picker" = yes; then
+    disk=$(printf '{"label":"fixture","device":"%s","marker":"%s","freeKiB":' "$D" "$ID")
+    "$V" devices | grep -qF "$disk"
+    if test -x /api; then
+        response=$(printf volume:devices | /api)
+        ticket=$(echo "$response" | sed -n 's/.*"jobId":"\([0-9a-f]*\)".*/\1/p')
+        test "${#ticket}" = 32
+        for attempt in $(seq 1 50); do
+            result=$(printf 'volume:poll %s' "$ticket" | /api)
+            case "$result" in *'"state":"running"'*) sleep .2 ;; *) break ;; esac
+        done
+        echo "$result" | grep -qF "$disk"
+        printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
+    fi
+    echo 'PASS manual USB picker, unmarked and read-only skipped, exact identity'
+fi
 if test -x /api; then
     printf volume:status | /api | grep '"activeSwaps":0'
     operate prepare sample '"state":"ready"'
