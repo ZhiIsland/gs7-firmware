@@ -27,6 +27,7 @@ jobs:
         run: |
           python3 tests/storage.py
           python3 tests/api.py
+          python3 tests/async_memory.py
           python3 tests/sdk.py
           node tests/bundle.cjs
           python3 tests/package_repair.py

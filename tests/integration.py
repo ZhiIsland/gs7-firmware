@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory() as temp:
     html = (www/'GS7_Center.asp').read_text()
     assert menu.read_text().index('menu_GS7Center') < menu.read_text().index('menu_Setting')
     assert 'gs7_center.cgi' in html and 'apply.cgi' not in html
+    assert 'start:memcheck' in html and 'poll:memcheck:' in html and 'memcheckAsync' in html
+    assert '/src/async_memory.h' in (center/'src/native.sh').read_text()
     assert '/*SCRIPT*/' not in html and '/*CHART*/' not in html
     assert '/*BUNDLE*/' not in html and '/*SPACE*/' not in html
     assert 'function decodeDeviceBundle(' in html and 'function drawSpaceBudget(' in html
