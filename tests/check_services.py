@@ -79,13 +79,21 @@ def main(image, paths):
 
         def sample(root, tree):
             audit(root, tree)
-            if label.startswith(('152620d ', '70786f5 ', '131e297 ')):
+            if label.startswith(('152620d ', '70786f5 ', '131e297 ', '056e0aa ')):
                 diagnostics(root, not label.startswith('152620d '))
-            if label.startswith('131e297 '):
+            if label.startswith(('131e297 ', '056e0aa ')):
                 page = (root / 'www/GS7_Center.asp').read_text()
                 for marker in ('memManageGS', 'memDetailGS', 'function memoryDetails(', '显示设置'):
                     if marker not in page:
                         raise ValueError('missing diagnostic detail action')
+            if label.startswith('056e0aa '):
+                web = (root / 'usr/sbin/httpd').read_bytes()
+                helper = (root / 'usr/sbin/gs7-volume').read_bytes()
+                if b'"volumeDiagnostics":true' not in web or 'volumeDiagnostic' not in page:
+                    raise ValueError('missing USB diagnostics capability')
+                for op in ('diag-export', 'diag-run', 'diag-check', 'diag-restore', 'diag-remove'):
+                    if op not in page or op.encode() not in helper or op.encode() not in web:
+                        raise ValueError('missing USB operation ' + op)
             boundary(base, tree, off, PROGRAMS)
             for _, _, key, _, _ in PROGRAMS.values():
                 if (b'exec_uu' in (root / key).read_bytes()) == off:
