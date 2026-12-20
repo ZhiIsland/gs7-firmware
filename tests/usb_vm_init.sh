@@ -32,6 +32,15 @@ picker_job(){
     echo "$result" | grep -qF "$2"
     printf 'volume:poll %s' "$ticket" | /api | grep -qF '"ok":false'
 }
+# Verify the three views of internal space from a single status response.
+capacity_snapshot(){
+    reply=$(printf status | /api)
+    available=$(printf '%s' "$reply" | sed -n 's/.*"jffs":\[\([0-9][0-9]*\),[0-9][0-9]*\].*/\1/p')
+    test -n "$available" && test "$available" -gt 4096 || exit 1
+    printf '%s' "$reply" | grep -qF "\"settingsFreeKiB\":$available,"
+    printf '%s' "$reply" | grep -qF "\"freeKiB\":$available,"
+    echo "PASS capacity snapshot $1 free=$available KiB"
+}
 diskless=no
 if grep -qw gs7_mode=diskless /proc/cmdline; then
     diskless=yes
@@ -59,6 +68,7 @@ cat /proc/mtd
 /mkvol-test
 mkdir /jffs
 mount -t ubifs ubi0:jffs /jffs
+if test -x /api; then capacity_snapshot initial; fi
 "$V" status
 if test "$diskless" = yes; then
     test ! -e /dev/sda
@@ -398,6 +408,7 @@ if test "$diskless" = yes; then
     mount -t ubifs -o ro ubi0:jffs /jffs
     test "$(printf 'settings:restore 11111 10101' | /api)" = "$restore_error"
     check_restore 11111 status
+    printf '%s' "$restore_reply" | grep -qF '"jffs":[-1,-1]'
     printf '%s' "$restore_reply" | grep -qF '"settingsFreeKiB":-1,"settingsRequiredKiB":-1'
     printf status | /api | grep -qF '"ddnsGo":{"state":"absent","freeKiB":-1'
     printf off:storage | /api | grep -qF '{"ok":false}'
@@ -407,6 +418,7 @@ if test "$diskless" = yes; then
     umount /jffs
     mount -t ubifs ubi0:jffs /jffs
     check_restore 11111 status
+    capacity_snapshot remounted
     echo "PASS settings restore: diskless UBIFS, conflict, disabled storage, remount, read-only and DDNS preservation"
     absent_disk_requests settings-only
     "$ctl" clear

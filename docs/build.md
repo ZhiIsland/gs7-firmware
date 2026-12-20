@@ -116,3 +116,7 @@ GS7_VM_MODE=diskless GS7_VOLUME=gs7-58624-p1-01 \
 - 两种模式都要出现 `PASS bounded restart internal`。每次只允许一个低权限客户端，核对父进程、监管进程打开的文件数和配置摘要。两次自动重启后再次退出，检查停止状态与配置读取，再手动启动、停止。
 - 有盘模式还要有 `PASS bounded restart usb-unmounted` 与 `PASS manual restart and stop`。先确认全机没有活动交换区，正常卸载虚拟磁盘。自动重启复用内存副本，重试耗尽后缺盘拒绝新启动。重新挂载并手动启动，再次正常卸载后须能主动停止。
 - 最后核对 `GS7_VM_PASS`。虚拟机没有外部网络，不能证明解析结果。新地址提交由[中心仓的回环测试](https://github.com/ZhiIsland/gs7-center/blob/51a7a45/handbook/reference/build.md#p7-15-异常退出后继续更新)独立验证。
+
+## P9-08 内置容量读数
+
+在上述虚拟机命令中提供 SDK 卷和固定客户端。有盘和无盘都要出现 `PASS capacity snapshot initial`，同一条状态响应里内置存储、开关恢复和 DDNS-Go 的可用容量必须一致。无盘模式还要求只读挂载时不显示可写空间，重新挂载后出现 `PASS capacity snapshot remounted`。最后核对 `GS7_VM_PASS`。调用次数由中心仓的 `tests/storage_snapshot.py` 在隔离环境单独统计。
